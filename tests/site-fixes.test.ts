@@ -103,10 +103,10 @@ describe("the quote form's messages", () => {
 
 describe("LendHous's public contact details", () => {
   it("shows only what an owner set, and an NMLS ID's digits", () => {
-    expect(contactFrom({ lenderPhone: " (305) 555-0100 ", contactEmail: "hello@lendhous.com", lenderAddress: "1 Main St\nMiami, FL 33101", nmlsId: "NMLS #12 345" })).toEqual({ phone: "(305) 555-0100", email: "hello@lendhous.com", address: "1 Main St\nMiami, FL 33101", nmlsId: "12345", license: "" });
+    expect(contactFrom({ lenderPhone: " (305) 555-0100 ", contactEmail: "hello@lendhous.com", lenderAddress: "1 Main St\nMiami, FL 33101", nmlsId: "NMLS #12 345" })).toEqual({ phone: "(305) 555-0100", email: "hello@lendhous.com", address: "1 Main St\nMiami, FL 33101", nmlsId: "12345", license: "", text: "", social: [] });
     // A settings record saved before these fields existed.
-    expect(contactFrom({})).toEqual({ phone: "", email: "", address: "", nmlsId: "", license: "" });
-    expect(contactFrom({ contactEmail: null, nmlsId: null, licenseText: null })).toEqual({ phone: "", email: "", address: "", nmlsId: "", license: "" });
+    expect(contactFrom({})).toEqual({ phone: "", text: "", email: "", address: "", nmlsId: "", license: "", social: [] });
+    expect(contactFrom({ contactEmail: null, nmlsId: null, licenseText: null })).toEqual({ phone: "", text: "", email: "", address: "", nmlsId: "", license: "", social: [] });
     expect(contactFrom({ licenseText: "  Florida license XYZ.  " }).license).toBe("Florida license XYZ.");
   });
   it("links a phone and an NMLS ID", () => {

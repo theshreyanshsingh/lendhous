@@ -340,6 +340,12 @@ model PlatformSettings {
   nmlsId                        String   @default("")
   // What the Disclosures page says about LendHous's licenses, in the attorney's words (shown with the NMLS ID, if any).
   licenseText                   String   @default("")
+  // A number that takes texts, behind the public site's Text buttons on a phone. Often the same as lenderPhone; blank
+  // shows no Text button.
+  textPhone                     String   @default("")
+  // LendHous's public profiles by network (lib/social-links.ts): linked in the site's footer and named to search engines
+  // as the same business. Unset links none.
+  socialLinks                   Json?
   // How long things may wait, in hours, by kind (lib/sla.ts). Unset uses the PLACEHOLDER targets there.
   slaTargets                    Json?
   // How borrowers pay: LendHous's own receiving instructions, shown on funded loans and statements. Blank says to call.

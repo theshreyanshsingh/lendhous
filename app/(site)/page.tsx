@@ -3,6 +3,8 @@ import { Suspense } from "react";
 import { ArrowRight } from "lucide-react";
 import { FloridaScene } from "@/components/art/FloridaScene";
 import { FAQS, PROGRAMS } from "@/lib/site-content";
+import { siteContact } from "@/lib/site-contact";
+import { businessSchema } from "@/lib/site-schema";
 import { QuickCheck } from "./quick-check";
 import { RecentlyFunded } from "./recently-funded";
 
@@ -15,9 +17,11 @@ const STEPS = [
   { title: "The closing", body: "Complete diligence and closing conditions. Coordinate funding and any renovation draws." },
 ];
 
-export default function Landing() {
+export default async function Landing() {
+  const contact = await siteContact();
   return (
     <main>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: businessSchema(contact, process.env.NEXT_PUBLIC_APP_URL || "https://lendhous.com") }} />
       <section className="hero">
         <div className="hero-copy">
           <div className="eyebrow">REAL ESTATE INVESTMENT LENDING</div>

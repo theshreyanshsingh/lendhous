@@ -1,11 +1,14 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Phone } from "lucide-react";
 import { SiteMobileMenu } from "@/components/site-mobile-menu";
 import { PROGRAMS } from "@/lib/site-content";
-import { NO_CONTACT, telHref, type SiteContact } from "@/lib/site-contact";
+import { NO_CONTACT, smsHref, telHref, type SiteContact } from "@/lib/site-contact";
 
-/** The public site's header. Portal login leads to the sign-in page, which opens the signed-in panel under /admin. */
-export function SiteHeader() {
+/**
+ * The public site's header. Portal login leads to the sign-in page, which opens the signed-in panel under /admin. With
+ * a phone in Settings, the number shows beside it, and on a phone the menu leads with Call and Text.
+ */
+export function SiteHeader({ contact = NO_CONTACT }: { contact?: SiteContact }) {
   return (
     <header className="site-header">
       <Link href="/" className="brand" aria-label="LendHous home">LendHous<span className="brand-period">.</span></Link>
@@ -16,9 +19,10 @@ export function SiteHeader() {
         <Link href="/calculators">Calculators</Link>
       </nav>
       <div className="nav-actions">
+        {contact.phone && <a className="header-phone" href={telHref(contact.phone)} aria-label={`Call ${contact.phone}`} data-testid="header-phone"><Phone size={15} aria-hidden="true" />{contact.phone}</a>}
         <Link className="portal-link" href="/login" data-testid="portal-login">Portal login</Link>
         <Link className="button small" href="/start">Let’s talk <ArrowRight size={18} aria-hidden="true" /></Link>
-        <SiteMobileMenu />
+        <SiteMobileMenu phone={contact.phone} text={contact.text} />
       </div>
     </header>
   );
@@ -57,9 +61,18 @@ export function SiteFooter({ contact = NO_CONTACT }: { contact?: SiteContact }) 
         <div data-testid="footer-contact">
           <h3>CONTACT</h3>
           {contact.phone && <a href={telHref(contact.phone)} data-testid="footer-phone">{contact.phone}</a>}
+          {contact.text && <a href={smsHref(contact.text)} data-testid="footer-text">Text {contact.text}</a>}
           {contact.email && <a href={`mailto:${contact.email}`} data-testid="footer-email">{contact.email}</a>}
           {contact.address && <address className="footer-address" data-testid="footer-address">{contact.address}</address>}
           <Link href="/contact">Contact us</Link>
+          {contact.social.length > 0 && (
+            <>
+              <h3 className="footer-subhead">FOLLOW</h3>
+              <div data-testid="footer-social">
+                {contact.social.map((link) => <a key={link.key} href={link.url} rel="me noopener noreferrer" target="_blank">{link.label}</a>)}
+              </div>
+            </>
+          )}
         </div>
       </nav>
       <div className="footer-links">

@@ -7,6 +7,7 @@ import { requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getSettings, resetSettingsCache } from "@/lib/settings";
 import { SLA_KEYS, targetsFrom } from "@/lib/sla";
+import { socialLinksFromForm } from "@/lib/social-links";
 
 const clamp = (value: FormDataEntryValue | null, low: number, high: number, fallback: number) => {
   const number = Math.round(Number(value));
@@ -25,10 +26,13 @@ export async function saveSettings(formData: FormData) {
     retentionYears: clamp(formData.get("retentionYears"), 1, 30, before.retentionYears),
     lenderAddress: String(formData.get("lenderAddress") ?? before.lenderAddress).trim().slice(0, 300),
     lenderPhone: String(formData.get("lenderPhone") ?? before.lenderPhone).trim().slice(0, 40),
+    textPhone: String(formData.get("textPhone") ?? before.textPhone ?? "").trim().slice(0, 40),
     // Shown on the public site, so only a plain address and an NMLS ID's digits are kept.
     contactEmail: (() => { const email = String(formData.get("contactEmail") ?? before.contactEmail).trim().toLowerCase().slice(0, 200); return /^[^\s@<>"]+@[^\s@<>"]+\.[a-z]{2,}$/.test(email) ? email : ""; })(),
     nmlsId: String(formData.get("nmlsId") ?? before.nmlsId).replace(/\D/g, "").slice(0, 12),
     licenseText: String(formData.get("licenseText") ?? before.licenseText).trim().slice(0, 600),
+    // Each kept only as an https address on its own network's site (lib/social-links.ts).
+    socialLinks: socialLinksFromForm(formData, before.socialLinks),
     paymentInstructions: String(formData.get("paymentInstructions") ?? before.paymentInstructions).trim().slice(0, 1500),
     // Whole dollars, up to $5,000; blank or 0 turns the referral program off.
     // Only an https link is kept: it's put in front of borrowers.
@@ -48,7 +52,7 @@ export async function saveSettings(formData: FormData) {
   };
   await prisma.platformSettings.upsert({ where: { id: "default" }, create: { id: "default", ...data }, update: data });
   resetSettingsCache();
-  await audit({ actorId: actor.id, action: "settings.updated", entityType: "PlatformSettings", entityId: "default", before: { offerSampleData: before.offerSampleData, allowSignup: before.allowSignup, staffIdleMinutes: before.staffIdleMinutes, retentionYears: before.retentionYears, lenderAddress: before.lenderAddress, lenderPhone: before.lenderPhone, contactEmail: before.contactEmail, nmlsId: before.nmlsId, licenseText: before.licenseText, slaTargets: before.slaTargets, paymentInstructions: before.paymentInstructions, referralBonusCents: before.referralBonusCents, reviewUrl: before.reviewUrl, allowCallBooking: before.allowCallBooking, lateFeesToInvestors: before.lateFeesToInvestors, nfipAuthorizedThrough: before.nfipAuthorizedThrough, drawFeeInspectionCents: before.drawFeeInspectionCents, drawFeeDeskCents: before.drawFeeDeskCents, titleCheckDraws: before.titleCheckDraws, titleCheckMinDrawCents: before.titleCheckMinDrawCents, permitHoldDraws: before.permitHoldDraws }, after: data });
+  await audit({ actorId: actor.id, action: "settings.updated", entityType: "PlatformSettings", entityId: "default", before: { offerSampleData: before.offerSampleData, allowSignup: before.allowSignup, staffIdleMinutes: before.staffIdleMinutes, retentionYears: before.retentionYears, lenderAddress: before.lenderAddress, lenderPhone: before.lenderPhone, contactEmail: before.contactEmail, nmlsId: before.nmlsId, licenseText: before.licenseText, textPhone: before.textPhone, socialLinks: before.socialLinks, slaTargets: before.slaTargets, paymentInstructions: before.paymentInstructions, referralBonusCents: before.referralBonusCents, reviewUrl: before.reviewUrl, allowCallBooking: before.allowCallBooking, lateFeesToInvestors: before.lateFeesToInvestors, nfipAuthorizedThrough: before.nfipAuthorizedThrough, drawFeeInspectionCents: before.drawFeeInspectionCents, drawFeeDeskCents: before.drawFeeDeskCents, titleCheckDraws: before.titleCheckDraws, titleCheckMinDrawCents: before.titleCheckMinDrawCents, permitHoldDraws: before.permitHoldDraws }, after: data });
   revalidatePath("/admin", "layout");
   // The public site shows the contact details and NMLS ID.
   revalidatePath("/", "layout");

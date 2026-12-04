@@ -14,6 +14,8 @@ const DEFAULTS: Omit<PlatformSettings, "updatedAt"> = {
   contactEmail: "",
   nmlsId: "",
   licenseText: "",
+  textPhone: "",
+  socialLinks: null,
   slaTargets: null,
   paymentInstructions: "",
   referralBonusCents: 0,

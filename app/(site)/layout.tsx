@@ -20,10 +20,10 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
   const contact = await siteContact();
   return (
     <div className="site">
-      <SiteHeader />
+      <SiteHeader contact={contact} />
       {children}
       <SiteFooter contact={contact} />
-      <SitePhoneCta />
+      <SitePhoneCta phone={contact.phone} text={contact.text} />
     </div>
   );
 }

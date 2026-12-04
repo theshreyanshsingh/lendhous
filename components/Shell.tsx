@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { BarChart3, Bell, Briefcase, ChevronDown, ChevronsUpDown, CloudLightning, FolderOpen, Gavel, FileCheck, FileText, History, TriangleAlert, Percent, Building2, ClipboardList, FilePlus, Hammer, Inbox, Landmark, LayoutDashboard, ListChecks, BookOpen, Lock, LogOut, Menu, MessageSquare, ReceiptText, RotateCcw, ScrollText, Settings, ShieldAlert, Megaphone, Store, Tag, Upload, UserRound, Users, type LucideIcon } from "lucide-react";
+import { BarChart3, Bell, Briefcase, ChevronDown, ChevronsUpDown, CloudLightning, FolderOpen, Gavel, FileCheck, FileText, History, TriangleAlert, Percent, Building2, ClipboardList, FilePlus, Hammer, Inbox, Landmark, LayoutDashboard, ListChecks, BookOpen, Lock, LogOut, Menu, MessageSquare, ReceiptText, RotateCcw, ScrollText, Settings, ShieldAlert, Megaphone, SpellCheck, Store, Tag, Upload, UserRound, Users, type LucideIcon } from "lucide-react";
 import { logout } from "@/actions/auth";
 import { attentionCounts } from "@/lib/attention";
 import { activeWatches } from "@/lib/storms";
@@ -83,7 +83,7 @@ export default function Shell({ children, account, view }: { children: React.Rea
     ...(account.canManageFirms ? [{ href: "/admin/partners", label: "Partners & buyers", icon: Building2, section: "Money" }] : []),
     ...(account.canManageBrokers && view === "admin" ? [{ href: "/admin/brokers", label: "Brokers", icon: Briefcase, section: "Money", count: s.brokers.filter((broker) => broker.status === "applied").length || undefined }] : []),
     ...(account.canManagePricing && view === "admin" ? [{ href: "/admin/pricing", label: "Pricing", icon: Percent, section: "Money" }] : []),
-    ...(account.canSendCampaigns && view === "admin" ? [{ href: "/admin/campaigns", label: "Email campaigns", icon: Megaphone, section: ADMIN }] : []),
+    ...(account.canSendCampaigns && view === "admin" ? [{ href: "/admin/campaigns", label: "Email campaigns", icon: Megaphone, section: ADMIN }, { href: "/admin/copy-check", label: "Copy check", icon: SpellCheck, section: ADMIN }] : []),
     { href: "/admin/account/notifications", label: "Notifications", icon: Bell, section: "Account", count: account.unread },
     ...(account.canManageMembers ? [{ href: "/admin/members", label: "Members", icon: Users, section: ADMIN }] : []),
     ...(account.canViewAudit ? [{ href: "/admin/audit", label: "Audit log", icon: ScrollText, section: ADMIN }] : []),
