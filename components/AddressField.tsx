@@ -14,7 +14,7 @@ let lookupOff = false;
  * A street address with Google's suggestions as you type, when the server has a key. Picking one fills the city, state,
  * ZIP and county. The parts stay editable, so an address Google doesn't know can still be typed in full.
  */
-export function AddressField({ value, onChange, label = "Property address", variant = "panel", testid = "address", required = true, county = true }: { value: AddressValue; onChange: (next: AddressValue) => void; label?: string; variant?: "panel" | "site"; testid?: string; required?: boolean; county?: boolean }) {
+export function AddressField({ value, onChange, onComplete, label = "Property address", variant = "panel", testid = "address", required = true, county = true }: { value: AddressValue; onChange: (next: AddressValue) => void; /** Told the full address once one is picked, or typed and left. */ onComplete?: (address: AddressValue) => void; label?: string; variant?: "panel" | "site"; testid?: string; required?: boolean; county?: boolean }) {
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -46,7 +46,11 @@ export function AddressField({ value, onChange, label = "Property address", vari
     try {
       const response = await fetch(`/api/places?kind=details&id=${encodeURIComponent(item.id)}&session=${session.current}`);
       const body = (await response.json()) as { address?: FoundAddress };
-      if (body.address) onChange({ street: body.address.street || item.main, city: body.address.city, state: body.address.state, zip: body.address.zip, county: body.address.county });
+      if (body.address) {
+        const next = { street: body.address.street || item.main, city: body.address.city, state: body.address.state, zip: body.address.zip, county: body.address.county };
+        onChange(next);
+        onComplete?.(next);
+      }
     } catch {
       onChange({ ...value, street: item.main });
     }
@@ -68,7 +72,8 @@ export function AddressField({ value, onChange, label = "Property address", vari
     </label>
   );
   return (
-    <div className={site ? "address-field" : "space-y-3"} data-testid={testid}>
+    // Leaving the address (not just moving between its parts) counts as finishing it, for an address typed in full.
+    <div className={site ? "address-field" : "space-y-3"} data-testid={testid} onBlur={(event) => { if (onComplete && !event.currentTarget.contains(event.relatedTarget as Node | null)) onComplete(value); }}>
       <div className="relative">
         <label className={site ? "" : "block"}>{site ? label : <span className="label">{label}</span>}
           <input className={input} data-testid={`${testid}-street`} role="combobox" aria-expanded={open && suggestions.length > 0} aria-controls={listId} aria-autocomplete="list" required={required} maxLength={200} autoComplete="street-address" placeholder="Start typing the street address"

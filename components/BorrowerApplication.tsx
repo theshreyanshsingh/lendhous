@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { saveApplicationDraft, signApplication } from "@/actions/application-links";
 import { AddressField, type AddressValue } from "@/components/AddressField";
 import EstimatePanel from "@/components/EstimatePanel";
+import { PropertyFound, usePropertyLookup } from "@/components/PropertyLookup";
 import { PropertyPhotoPicker } from "@/components/PropertyPhotoPicker";
 import { Logo } from "@/components/logo";
 import { Arrive, Reveal, StepSwap } from "@/components/motion";
@@ -12,6 +13,7 @@ import { TrackRecordFields } from "@/components/SponsorForm";
 import { blankGuarantor, CONSENTS, nightly, num, signProblems, stepProblems, STEPS, toLoan, type AppDraft, type ConsentKey, type GuarantorInfo } from "@/lib/borrower-application";
 import { CITIZENSHIP, DECLARATIONS, needsList, withSponsor } from "@/lib/credit";
 import { evaluate } from "@/lib/engine";
+import { acres, applicationType, fillFrom } from "@/lib/property-records";
 import { LOAN_TYPES, type LoanType } from "@/lib/quote";
 import type { RepeatRecord } from "@/lib/repeat-borrower";
 import { servicingDate } from "@/lib/servicing";
@@ -26,6 +28,8 @@ export type PortalMode = {
 };
 type Props = { token: string | null; initial: AppDraft; startStep: number; savedAt: string | null; officer: string; expiresAt: string ; photos?: { id: string; name: string; src: string }[]; portal?: PortalMode };
 
+type RecordField = "propertyType" | "beds" | "baths" | "sqft" | "lotAcres";
+const RECORD_FIELD_WORDS: Record<RecordField, string> = { propertyType: "property type", beds: "bedrooms", baths: "bathrooms", sqft: "square footage", lotAcres: "lot size" };
 const money = (text: string) => { const value = num(text); return value === undefined ? "" : value.toLocaleString("en-US"); };
 const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).toLowerCase().replace(" ", "");
 const longDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric" });
@@ -98,6 +102,20 @@ export function BorrowerApplication({ token, initial, startStep, savedAt, office
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const put = (changes: Partial<AppDraft>) => setDraft((current) => ({ ...current, ...changes }));
+  // The property's address looks up its public records and fills in what's still blank: type, beds, baths, square feet,
+  // and the lot when it's over an acre (or what the records filled in for an address picked before).
+  const latest = useRef(draft);
+  latest.current = draft;
+  const recordsFilled = useRef<Partial<Record<RecordField, string>>>({});
+  const [filled, setFilled] = useState<string[]>([]);
+  const records = usePropertyLookup((facts) => {
+    const property = latest.current.property;
+    const lot = facts.lotSqft && acres(facts.lotSqft) >= 1 ? acres(facts.lotSqft).toFixed(2) : undefined;
+    const { changes, filled: fields } = fillFrom<RecordField>({ propertyType: property.propertyType, beds: property.beds, baths: property.baths, sqft: property.sqft, lotAcres: property.lotAcres }, { propertyType: applicationType(facts), beds: facts.beds ? String(facts.beds) : undefined, baths: facts.baths ? String(facts.baths) : undefined, sqft: facts.sqft?.toLocaleString("en-US"), lotAcres: lot }, recordsFilled.current);
+    recordsFilled.current = { ...recordsFilled.current, ...changes };
+    setFilled(fields.map((field) => RECORD_FIELD_WORDS[field]));
+    if (fields.length) setDraft((current) => ({ ...current, property: { ...current.property, ...(changes as Partial<AppDraft["property"]>) } }));
+  });
   const putGuarantor = (index: number, changes: Partial<GuarantorInfo>) => setDraft((current) => ({ ...current, guarantors: current.guarantors.map((item, at) => (at === index ? { ...item, ...changes } : item)) }));
   const sign = async () => {
     const found = signProblems(draft, today);
@@ -165,7 +183,8 @@ export function BorrowerApplication({ token, initial, startStep, savedAt, office
 
               {step === 1 && (<>
                 <h2 className="text-lg font-normal">The property</h2>
-                <AddressField testid="app-address" value={address} onChange={(next: AddressValue) => put({ property: { ...draft.property, address: next } })} />
+                <AddressField testid="app-address" value={address} onChange={(next: AddressValue) => put({ property: { ...draft.property, address: next } })} onComplete={(next) => void records.look(next)} />
+                <PropertyFound state={records.state} filled={filled} testid="app-records" />
                 <div>
                   <span className="label">Photos of the property</span>
                   {portal ? <p className="text-sm text-muted-foreground" data-testid="app-photos-later">Once you&apos;ve sent this, add photos of the property from your loan page.</p> : token ? (

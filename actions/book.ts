@@ -31,7 +31,7 @@ import { SHOWCASE_TAG } from "@/lib/showcase-store";
 import { servicingDate } from "@/lib/servicing";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { recordError } from "@/lib/errors";
-import { mapProperty } from "@/lib/property-facts";
+import { mapProperty, recordProperty } from "@/lib/property-facts";
 import { extensionOf, mimeFor, putBytes, safeBasename } from "@/lib/storage";
 import { attachmentName, documentNameContext, uploadProblem } from "@/lib/uploads";
 import { checkPdf } from "@/lib/pdf-signals";
@@ -72,6 +72,8 @@ async function perform(viewer: Viewer, request: BookAction, options: { trusted?:
   // gone, so neither the Census Bureau nor FEMA slows the borrower down (lib/property-facts.ts).
   const placeFor = result.action.t === "submitApp" ? named : result.action.t === "requestDraw" && !result.after.deals.find((deal) => deal.id === (result.action as { dealId: string }).dealId)?.floodMap ? result.action.dealId : undefined;
   if (placeFor) after(() => mapProperty(placeFor).then(() => undefined, (error) => recordError(error, "property-facts", "action")));
+  // A new application's public records too (lib/property-lookup.ts): the same lookup the form made is reused, not paid again.
+  if (result.action.t === "submitApp" && named) after(() => recordProperty(named).then(() => undefined, (error) => recordError(error, "property-records", "action")));
   // A partner or buyer is screened as soon as it's saved, with whoever signs in for it, before any teaser or bid.
   const firmChecked = result.action.t === "saveFirm" ? await screenFirm(result.action.kind, result.action.id, viewer) : null;
   if (firmChecked && !("error" in firmChecked)) await sendAlerts(firmChecked.before, firmChecked.after, firmChecked.action);

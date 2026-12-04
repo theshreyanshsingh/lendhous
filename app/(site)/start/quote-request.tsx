@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { sendQuote } from "@/actions/leads";
 import { AddressField, emptyAddress, type AddressValue } from "@/components/AddressField";
+import { PropertyFound, usePropertyLookup } from "@/components/PropertyLookup";
 import { PropertyPhotoPicker } from "@/components/PropertyPhotoPicker";
 import { SIGNUP_PREFILL } from "@/components/signup-form";
 import { Arrive, Reveal } from "@/components/motion";
@@ -13,6 +14,7 @@ import { evaluate } from "@/lib/engine";
 import { cashToCloseParts, CITIZENSHIP_LABEL, CREDIT_LABEL, dealProblem, dealProblems, EXITS, EXPERIENCE_LABEL, indicativeTerms, LOAN_TYPES, PRICED, PROPERTY_TYPES, PURPOSES, quoteApplication, quoteProblem, quoteProblems, quoteSummary, type LoanType, type Quote, type QuoteDeal } from "@/lib/quote";
 import { embedChannel, type QuoteStep } from "@/lib/quote-funnel";
 import { closingTaxes } from "@/lib/florida-taxes";
+import { fillFrom, quoteType } from "@/lib/property-records";
 
 type Draft = {
   submitter: "borrower" | "broker"; broker: { name: string; company: string; email: string; phone: string };
@@ -23,6 +25,8 @@ type Draft = {
 };
 const blank = (): Draft => ({ submitter: "borrower", broker: { name: "", company: "", email: "", phone: "" }, borrower: { firstName: "", lastName: "", email: "", phone: "" }, citizenship: "", creditBand: "", experience: "", address: emptyAddress(), propertyType: "sfr", beds: "", baths: "", sqft: "", loanType: "fix_flip", purpose: "purchase", purchasePrice: "", rehab: "", arv: "", requestedAmount: "", monthlyRent: "", rentalType: "long_term", strAnnualIncome: "", strIncomeSource: "payouts", fundingDate: "", comps: [], exit: "sell", notes: "" });
 const num = (text: string) => { const value = Number(text.replace(/[^0-9.]/g, "")); return text.trim() === "" || !Number.isFinite(value) ? undefined : value; };
+type RecordField = "propertyType" | "beds" | "baths" | "sqft";
+const RECORD_FIELD_WORDS: Record<RecordField, string> = { propertyType: "property type", beds: "beds", baths: "baths", sqft: "square feet" };
 const dollars = (text: string) => { const value = num(text); return value === undefined ? "" : value.toLocaleString("en-US"); };
 const usd = (amount: number) => `${amount < 0 ? "−" : ""}$${Math.abs(Math.round(amount)).toLocaleString("en-US")}`;
 
@@ -68,6 +72,21 @@ export function QuoteRequest({ pricing, signupOpen = false, referral, embed }: {
     void fetch("/api/quote-event", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step, channel, ref: referral?.code ?? "" }) }).catch(() => {});
   };
   const put = (changes: Partial<Draft>) => { count("started"); setDraft((current) => ({ ...current, ...changes })); };
+  // Picking the address looks up the property's public records and fills in the type, beds, baths and square feet that
+  // are still blank (or still what the records filled in for an address picked before).
+  const latest = useRef(draft);
+  latest.current = draft;
+  const recordsFilled = useRef<Partial<Record<RecordField, string>>>({});
+  // The type starts as single-family, so the records set it unless someone chose one.
+  const typeChosen = useRef(false);
+  const [filled, setFilled] = useState<string[]>([]);
+  const records = usePropertyLookup((facts) => {
+    const now = latest.current;
+    const { changes, filled: fields } = fillFrom<RecordField>({ propertyType: typeChosen.current ? now.propertyType : "", beds: now.beds, baths: now.baths, sqft: now.sqft }, { propertyType: quoteType(facts), beds: facts.beds ? String(facts.beds) : undefined, baths: facts.baths ? String(facts.baths) : undefined, sqft: facts.sqft?.toLocaleString("en-US") }, recordsFilled.current);
+    recordsFilled.current = { ...recordsFilled.current, ...changes };
+    setFilled(fields.map((field) => RECORD_FIELD_WORDS[field]));
+    if (fields.length) put(changes);
+  });
   const rehabLoan = draft.loanType === "fix_flip" || draft.loanType === "ground_up";
   const rental = draft.loanType.startsWith("dscr") || draft.loanType === "second";
   // A DSCR rental let by the night is sized on its yearly income instead of a monthly rent.
@@ -144,10 +163,11 @@ export function QuoteRequest({ pricing, signupOpen = false, referral, embed }: {
 
       <section className="panel">
         <div className="quote-step-title"><i>2</i> The property</div>
-        <AddressField variant="site" testid="quote-address" value={draft.address} onChange={(address) => put({ address })} />
+        <AddressField variant="site" testid="quote-address" value={draft.address} onChange={(address) => put({ address })} onComplete={(address) => void records.look(address)} />
+        <div style={{ marginTop: 12 }}><PropertyFound variant="site" state={records.state} filled={filled} testid="quote-records" /></div>
         <div style={{ marginTop: 20 }}><PropertyPhotoPicker onChange={setPhotos} testid="quote-photos" /></div>
         <div className="fields" style={{ marginTop: 20 }}>
-          {select("Property type", draft.propertyType, PROPERTY_TYPES, (propertyType) => put({ propertyType }), "quote-type")}
+          {select("Property type", draft.propertyType, PROPERTY_TYPES, (propertyType) => { typeChosen.current = true; put({ propertyType }); }, "quote-type")}
           <div className="quote-trio">
             <label>Beds<input inputMode="numeric" data-testid="quote-beds" maxLength={3} value={draft.beds} onChange={(event) => put({ beds: event.target.value.replace(/[^0-9]/g, "") })} /></label>
             <label>Baths<input inputMode="decimal" data-testid="quote-baths" maxLength={4} value={draft.baths} onChange={(event) => put({ baths: event.target.value.replace(/[^0-9.]/g, "") })} /></label>

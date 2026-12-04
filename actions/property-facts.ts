@@ -6,7 +6,7 @@ import { scopeBook } from "@/lib/book-access";
 import type { Book } from "@/lib/book";
 import { readBook } from "@/lib/book-store";
 import { isDemoEmail } from "@/lib/deploy";
-import { mapProperty } from "@/lib/property-facts";
+import { mapProperty, recordProperty } from "@/lib/property-facts";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { checkStorms } from "@/lib/storm-watch";
 
@@ -19,6 +19,16 @@ export async function checkFloodMap(dealId: string): Promise<FactsReply> {
   if (!(await consumeRateLimit(`flood-map:${viewer.id}`, 30, 60 * 60 * 1000))) return { error: "Too many lookups for now. Wait a while and try again." };
   const result = await mapProperty(String(dealId), { again: true, actor: viewer });
   await audit({ actorId: viewer.id, action: "property.flood_map", entityType: "LoanBook", entityId: String(dealId), after: { placed: result.placed, mapped: result.flood && !("error" in result.flood) ? result.flood.mapped : undefined, error: result.error } });
+  return { book: scopeBook(result.after ?? (await readBook()).book, viewer), error: result.error };
+}
+
+/** Looks the property up in the public records (again, if it has them), as the person asking. Each lookup is billed. */
+export async function lookUpRecords(dealId: string): Promise<FactsReply> {
+  const viewer = await requirePermission("view_pipeline");
+  if (isDemoEmail(viewer.email)) return { error: "Demo accounts keep their records in the browser." };
+  if (!(await consumeRateLimit(`property-records-loan:${viewer.id}`, 20, 60 * 60 * 1000))) return { error: "Too many lookups for now. Wait a while and try again." };
+  const result = await recordProperty(String(dealId), { again: true, actor: viewer });
+  await audit({ actorId: viewer.id, action: "property.records", entityType: "LoanBook", entityId: String(dealId), after: { found: Boolean(result.after) && !result.error, error: result.error } });
   return { book: scopeBook(result.after ?? (await readBook()).book, viewer), error: result.error };
 }
 

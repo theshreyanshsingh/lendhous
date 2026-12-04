@@ -10,6 +10,7 @@ import { floodAt } from "@/lib/fema";
 import type { FloodAnswer } from "@/lib/flood-zones";
 import { geocode } from "@/lib/geocode";
 import { PRE_FUNDING } from "@/lib/loan-exits";
+import { lookUpProperty, propertyRecordsOn } from "@/lib/property-lookup";
 import { SERVICED } from "@/lib/servicing";
 
 /** Who the server acts as. No roles: placing and mapping are server-only steps. */
@@ -54,6 +55,25 @@ export async function mapProperty(dealId: string, options: { again?: boolean; ac
   if ("error" in result) return { placed, flood, after: book, error: result.error };
   await sendAlerts(result.before, result.after, result.action);
   return { placed, flood, after: result.after };
+}
+
+/**
+ * Looks up a loan's property in the public records (lib/property-lookup.ts) and keeps them on the loan: after an application
+ * comes in, and from the button on the loan. Not nightly, since each lookup is billed. A loan that has records keeps them
+ * unless asked again. Off without RENTCAST_API_KEY.
+ */
+export async function recordProperty(dealId: string, options: { again?: boolean; actor?: Viewer; fetcher?: typeof fetch; now?: Date } = {}): Promise<{ after?: Book; error?: string; missing?: boolean }> {
+  if (!propertyRecordsOn()) return { error: "Property records aren't set up on this server." };
+  const { book } = await readBook();
+  const deal = book.deals.find((item) => item.id === dealId);
+  if (!deal) return { error: "That loan no longer exists." };
+  if (deal.records && !options.again) return { after: book };
+  const now = options.now ?? new Date();
+  const found = await lookUpProperty({ street: deal.address, city: deal.city, state: deal.app.state || "FL", zip: deal.zip }, { fetcher: options.fetcher, now });
+  if ("error" in found) return { error: found.error };
+  if ("missing" in found) return { missing: true, error: "The public records don't have this address. Check the street, city and ZIP." };
+  const result = await runAction(options.actor ?? PROPERTY_FACTS, { t: "recordPropertyRecords", dealId, records: { ...found.facts, source: "RentCast", at: now.toISOString() } }, { trusted: true });
+  return "error" in result ? { error: result.error } : { after: result.after };
 }
 
 /** The nightly pass: open and funded loans not yet on the map or without a flood zone, a few a night so neither service is hammered. */

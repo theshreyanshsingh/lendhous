@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { startLoan } from "@/actions/book";
 import { DECLARATIONS, needsList, qualifyingFico, withSponsor } from "@/lib/credit";
@@ -8,6 +8,8 @@ import { currentPricing } from "@/lib/pricing-versions";
 import { useStore } from "@/lib/store";
 import { motion } from "framer-motion";
 import { AddressField } from "@/components/AddressField";
+import { PropertyFound, usePropertyLookup } from "@/components/PropertyLookup";
+import { applicationType, fillFrom } from "@/lib/property-records";
 import EstimatePanel from "@/components/EstimatePanel";
 import { StepSwap } from "@/components/motion";
 import { allAnswered, DeclarationFields, emptyProfile, GuarantorFields, toSponsor, TrackRecordFields } from "@/components/SponsorForm";
@@ -35,6 +37,9 @@ function Choice<T extends string>({ value, options, onChange }: { value: T; opti
 export type LoanPrefill = { leadId: string; name: string; email: string; product: Product; city: string; state: string; purchasePrice: number; rehab: number; requestedAmount?: number; notes: string; address?: string; zip?: string; county?: string; arv?: number };
 
 /** The loan application. A broker or staff member fills in the same one for a client, with the client's details added. */
+type RecordField = "propertyType" | "taxesAnnual" | "hoaMonthly" | "originalPurchasePrice";
+const RECORD_FIELD_WORDS: Record<RecordField, string> = { propertyType: "property type", taxesAnnual: "property taxes", hoaMonthly: "HOA", originalPurchasePrice: "original purchase price" };
+
 export default function ApplicationWizard({ mode = "borrower", prefill }: { mode?: "borrower" | "broker" | "staff"; prefill?: LoanPrefill }) {
   const router = useRouter(); const { dispatch, applyReply, local, s } = useStore();
   const broker = mode === "broker";
@@ -56,6 +61,28 @@ export default function ApplicationWizard({ mode = "borrower", prefill }: { mode
   const sponsor = useMemo(() => toSponsor(profile), [profile]);
   const [a, setA] = useState<Application>({ product: prefill?.product ?? "fix_flip", purpose: "purchase", county: prefill && prefill.state !== "FL" ? "Out of state" : prefill?.county || "Broward", state: prefill?.state ?? "FL", propertyType: "sfr", occupancy: "vacant", purchasePrice: prefill?.purchasePrice ?? 300_000, rehab: prefill?.rehab ?? 100_000, arv: prefill ? prefill.arv ?? prefill.purchasePrice + prefill.rehab : 550_000, requestedAmount: prefill?.requestedAmount, interestReserve: "none", accrual: "full_boat", fico: 720, verifiedDeals: 3, liquidity: 150_000, valuationSource: "borrower_estimate", monthlyRent: 3_200, taxesAnnual: 6_000, insuranceAnnual: 4_800, hoaMonthly: 0, groundUpBuilds: 0 });
   const set = (p: Partial<Application>) => setA((x) => ({ ...x, ...p }));
+  // The address looks up the property's public records. They set the property type unless someone chose one, and fill
+  // in what's still blank: a rental's taxes and HOA, and a refinance's original price (the last recorded sale).
+  const latest = useRef(a);
+  latest.current = a;
+  // The form starts with example numbers (taxes of $6,000); still untouched, they count as blank.
+  const starting = useRef(a);
+  const typeChosen = useRef(false);
+  const recordsFilled = useRef<Partial<Record<RecordField, string>>>({});
+  const [filled, setFilled] = useState<string[]>([]);
+  const records = usePropertyLookup((facts) => {
+    const now = latest.current;
+    const text = (value?: number) => (value ? String(value) : "");
+    const kept = (key: "taxesAnnual" | "hoaMonthly" | "originalPurchasePrice") => (now[key] === starting.current[key] ? "" : text(now[key]));
+    const { changes, filled: fields } = fillFrom<RecordField>(
+      { propertyType: typeChosen.current ? now.propertyType : "", taxesAnnual: kept("taxesAnnual"), hoaMonthly: kept("hoaMonthly"), originalPurchasePrice: kept("originalPurchasePrice") },
+      { propertyType: applicationType(facts), ...(now.product === "dscr" ? { taxesAnnual: text(facts.taxes?.total), hoaMonthly: text(facts.hoaMonthly) } : {}), ...(now.purpose !== "purchase" ? { originalPurchasePrice: text(facts.lastSale?.price) } : {}) },
+      recordsFilled.current,
+    );
+    recordsFilled.current = { ...recordsFilled.current, ...changes };
+    setFilled(fields.map((field) => RECORD_FIELD_WORDS[field]));
+    if (fields.length) set({ ...(changes.propertyType ? { propertyType: changes.propertyType as Application["propertyType"] } : {}), ...(changes.taxesAnnual ? { taxesAnnual: Number(changes.taxesAnnual) } : {}), ...(changes.hoaMonthly ? { hoaMonthly: Number(changes.hoaMonthly) } : {}), ...(changes.originalPurchasePrice ? { originalPurchasePrice: Number(changes.originalPurchasePrice) } : {}) });
+  });
   // Priced on the people and deals listed, the same way the server will price it.
   const priced = useMemo(() => (collect ? withSponsor(a, sponsor, new Date()) : a), [a, sponsor, collect]);
   const e = useMemo(() => evaluate(priced), [priced]);
@@ -131,10 +158,12 @@ export default function ApplicationWizard({ mode = "borrower", prefill }: { mode
           {step === 1 && (<>
             {/* Google's suggestions fill the city, ZIP and, in Florida, the county that decides pricing. */}
             <AddressField testid="wizard-address" county={false} required={!local} value={{ street: addr.address, city: addr.city, state: a.state, zip: addr.zip, county: a.county }}
-              onChange={(next) => { setAddr({ ...addr, address: next.street, city: next.city, zip: next.zip }); if (next.state && next.state !== a.state) set(next.state === "FL" ? { state: "FL", county: next.county || "Other FL" } : { state: next.state, county: "Out of state" }); else if (next.county && next.county !== a.county && next.state === "FL") set({ county: next.county }); }} />
+              onChange={(next) => { setAddr({ ...addr, address: next.street, city: next.city, zip: next.zip }); if (next.state && next.state !== a.state) set(next.state === "FL" ? { state: "FL", county: next.county || "Other FL" } : { state: next.state, county: "Out of state" }); else if (next.county && next.county !== a.county && next.state === "FL") set({ county: next.county }); }}
+              onComplete={(next) => void records.look(next)} />
+            <PropertyFound state={records.state} filled={filled} details testid="wizard-records" />
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block"><span className="label">County</span><select data-testid="county" className="desk-input" value={a.state === "FL" ? a.county : "Out of state"} onChange={(x) => x.target.value === "Out of state" ? set({ county: "Out of state", state: "GA" }) : set({ county: x.target.value, state: "FL" })}>{[...currentPricing().geography.core, ...currentPricing().geography.expansion, "Out of state"].map((c) => <option key={c}>{c}</option>)}</select></label>
-              <label className="block"><span className="label">Property type</span><select className="desk-input" value={a.propertyType} onChange={(x) => set({ propertyType: x.target.value as Application["propertyType"] })}><option value="sfr">Single-family</option><option value="2_4">2–4 units</option><option value="condo">Condo</option><option value="townhome">Townhome</option></select></label>
+              <label className="block"><span className="label">Property type</span><select className="desk-input" data-testid="wizard-type" value={a.propertyType} onChange={(x) => { typeChosen.current = true; set({ propertyType: x.target.value as Application["propertyType"] }); }}><option value="sfr">Single-family</option><option value="2_4">2–4 units</option><option value="condo">Condo</option><option value="townhome">Townhome</option></select></label>
             </div>
             <div><span className="label">Occupancy</span><Choice value={a.occupancy} onChange={(v) => set({ occupancy: v })} options={[{ v: "vacant", l: "Vacant" }, { v: "tenant", l: "Tenant-occupied" }, { v: "owner_occupied", l: "I or a family member will live here" }]} /></div>
             {ownerOcc && <div className="rounded-lg bg-bad/10 p-3 text-sm text-bad" data-testid="owner-occ-stop"><b>We can&apos;t continue with this one.</b> LendHous makes business-purpose investment loans only. For a home you&apos;ll live in, please talk to a licensed consumer mortgage lender.</div>}

@@ -57,6 +57,7 @@ import { BrokerFee } from "@/components/loan/BrokerFee";
 import { ReferralBonus } from "@/components/loan/ReferralBonus";
 import { LoanTimeline } from "@/components/loan/LoanTimeline";
 import { PropertyPicture } from "@/components/PropertyPicture";
+import { PropertyRecordsCard } from "@/components/loan/PropertyRecordsCard";
 import { Showcase } from "@/components/loan/Showcase";
 import { TeamLoanStatements } from "@/components/loan/LoanStatements";
 import { ExitPlanCard } from "@/components/loan/ExitPlanCard";
@@ -280,6 +281,7 @@ export default function DealWorkspace() {
           {d.app.propertyType === "condo" && <div className="md:col-span-2"><CondoBuilding deal={d} /></div>}
           {leaseReviewApplies(d) && <div className="md:col-span-2"><LeaseAndTenants deal={d} /></div>}
           {(d.app.product === "fix_flip" || d.app.product === "ground_up") && d.scope?.length ? <div className="md:col-span-2"><BudgetCheck deal={d} /></div> : null}
+          <div className="md:col-span-2"><PropertyRecordsCard deal={d} /></div>
           <div className="md:col-span-2"><RiskChecks deal={d} /></div>
         </div>
       )}

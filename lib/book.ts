@@ -1,5 +1,6 @@
 // The loan book's rules: one set of records and one reducer, with no React and no database. Demo seats and sample data
 // run it in the browser; real accounts run it on the server (lib/book-store.ts), after lib/book-access.ts checks them.
+import type { PropertyRecords } from "./property-records";
 import { AGENT_LABEL, type AgentInput, type AgentRole } from "./borrower-docs";
 import { CONFIDENCE, EXIT_CHOICES, exitPlanProblem, type ExitPlan } from "./exit-plans";
 import { evaluate, fundedBalances, round2, type Application, type BuyBox } from "./engine";
@@ -163,6 +164,7 @@ export type BookAction =
   /** What NHC's latest forecast cones cover. Only the server reads NHC's files, or a demo seat its sample storm. */
   | { t: "recordStormCheck"; at: string; storms: StormCheck[] }
   | { t: "saveLastSale"; dealId: string; price: number; on: string; by: string }
+  | { t: "recordPropertyRecords"; dealId: string; records: PropertyRecords }
   /** The property's tax parcels, and what the county shows for one parcel's bill (lib/property-taxes.ts). */
   | { t: "saveTaxParcels"; dealId: string; parcels: string[] }
   | { t: "recordTaxCheck"; dealId: string; checkId: string; check: Omit<TaxCheck, "id" | "by" | "at">; by: string }
@@ -1063,6 +1065,12 @@ function apply(s: Book, a: BookAction): Book {
       const held = new Map(result.passed.flatMap((storm) => storm.dealIds.map((id) => [id, { stormId: storm.id, name: storm.label, passedAt: a.at }] as const)));
       const notes = [...result.added.map((storm) => `${storm.label}: forecast cone covers ${storm.dealIds.length} funded loan${storm.dealIds.length === 1 ? "" : "s"}`), ...result.passed.map((storm) => `${storm.label} has passed: photos and fresh inspections for ${storm.dealIds.length} loan${storm.dealIds.length === 1 ? "" : "s"}`)];
       return { ...s, storms: result.storms, deals: held.size ? s.deals.map((d) => (held.has(d.id) ? { ...d, stormHold: held.get(d.id) } : d)) : s.deals, audit: notes.reduce((list, text) => [{ at: now(), text }, ...list], s.audit).slice(0, 50) };
+    }
+    case "recordPropertyRecords": {
+      const deal = s.deals.find((d) => d.id === a.dealId)!;
+      // The records' last sale stands in until someone enters one, for the price-jump check (lib/risk.ts).
+      const sale = !deal.lastSale && a.records.lastSale ? { lastSale: { ...a.records.lastSale, by: "Public records", at: a.records.at } } : {};
+      return { ...s, deals: upd(a.dealId, (d) => ({ ...d, records: a.records, ...sale })), audit: log(`${deal.loanNumber}: public records looked up${a.records.kind ? ` (${a.records.kind})` : ""}`) };
     }
     case "saveLastSale": {
       const deal = s.deals.find((d) => d.id === a.dealId)!;

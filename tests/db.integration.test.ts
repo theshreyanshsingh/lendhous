@@ -1844,3 +1844,55 @@ describe("saving under load (docs/stress-test-2026-11-22.md)", () => {
     await expect(readBook()).rejects.toThrow("Something else broke");
   });
 });
+
+describe("property records", () => {
+  const staff = { id: "staff-records", name: "Rae Records", roleCodes: ["ADMIN_OWNER" as const] };
+  const record = (street: string) => [{ formattedAddress: `${street}, Hollywood, FL 33020`, propertyType: "Single Family", bedrooms: 3, bathrooms: 2, squareFootage: 1500, lastSaleDate: "2025-01-10T00:00:00.000Z", lastSalePrice: 250000, owner: { names: ["Jordan Seller"] } }];
+  const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  afterEach(() => { delete process.env.RENTCAST_API_KEY; delete process.env.PROPERTY_LOOKUPS_PER_DAY; delete process.env.RATE_LIMIT_STORE; });
+
+  it("are paid for once per address and kept 30 days, and paid lookups stop at the day's cap", async () => {
+    const { lookUpProperty } = await import("@/lib/property-lookup");
+    process.env.RENTCAST_API_KEY = "test-key";
+    let calls = 0;
+    const fetcher = async (url: RequestInfo | URL) => { calls++; return reply(String(url).includes("404%20Nowhere") ? [] : record("10 Cache Ct")); };
+    const address = { street: "10 Cache Ct", city: "Hollywood", state: "FL", zip: "33020" };
+    const now = new Date("2026-12-04T15:00:00Z");
+    expect(await lookUpProperty(address, { fetcher, now })).toMatchObject({ facts: { beds: 3 } });
+    expect(await lookUpProperty({ ...address, street: "10  cache ct." }, { fetcher, now })).toMatchObject({ facts: { beds: 3 } });
+    expect(calls).toBe(1);
+    // An address the records don't have is kept too, for a week.
+    expect(await lookUpProperty({ ...address, street: "404 Nowhere Rd" }, { fetcher, now })).toEqual({ missing: true });
+    expect(await lookUpProperty({ ...address, street: "404 Nowhere Rd" }, { fetcher, now })).toEqual({ missing: true });
+    expect(calls).toBe(2);
+    expect(await lookUpProperty(address, { fetcher, now: new Date("2027-01-04T15:00:00Z") })).toMatchObject({ facts: { beds: 3 } });
+    expect(calls).toBe(3);
+    process.env.PROPERTY_LOOKUPS_PER_DAY = "0";
+    expect(await lookUpProperty({ ...address, street: "11 Capped Ct" }, { fetcher, now })).toEqual({ error: "Property lookups are used up for today. Type the details instead." });
+    // What's kept is still free past the cap.
+    expect(await lookUpProperty(address, { fetcher, now: new Date("2027-01-04T16:00:00Z") })).toMatchObject({ facts: { beds: 3 } });
+    expect(calls).toBe(3);
+  });
+
+  it("land on a new loan, with the last sale for the price-jump check, and stay with the team", async () => {
+    const store = await import("@/lib/book-store");
+    const { recordProperty } = await import("@/lib/property-facts");
+    const { scopeBook } = await import("@/lib/book-access");
+    const { demoBook } = await import("@/lib/book");
+    process.env.RENTCAST_API_KEY = "test-key";
+    const done = await store.runAction(staff, { t: "submitApp", app: demoBook().deals.find((deal) => deal.id === "d2")!.app, address: "12 Record Rd", city: "Hollywood", zip: "33020", entityName: "Record LLC", exitStrategy: "Sell", client: { name: "Remy Record" } });
+    if ("error" in done) throw new Error(done.error);
+    const dealId = done.after.deals[0].id;
+    const result = await recordProperty(dealId, { fetcher: async () => reply(record("12 Record Rd")), now: new Date("2026-12-04T15:00:00Z") });
+    expect(result.error).toBeUndefined();
+    const deal = (await store.readBook()).book.deals.find((item) => item.id === dealId)!;
+    expect(deal.records).toMatchObject({ kind: "Single Family", owners: ["Jordan Seller"], source: "RentCast", at: "2026-12-04T15:00:00.000Z" });
+    expect(deal.lastSale).toEqual({ price: 250000, on: "2025-01-10", by: "Public records", at: "2026-12-04T15:00:00.000Z" });
+    // A loan that has its records isn't looked up again unless asked.
+    let again = 0;
+    await recordProperty(dealId, { fetcher: async () => { again++; return reply(record("12 Record Rd")); } });
+    expect(again).toBe(0);
+    const borrower = { id: deal.borrowerId, name: "Remy Record", roleCodes: ["BORROWER" as const] };
+    expect(scopeBook((await store.readBook()).book, borrower).deals.find((item) => item.id === dealId)?.records).toBeUndefined();
+  });
+});

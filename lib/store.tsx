@@ -37,6 +37,8 @@ type Store = {
   demo: boolean;
   /** Whether the server can fetch Street View pictures of properties without a photo (lib/street-view.ts). */
   streetView: boolean;
+  /** The server can look up public property records (RENTCAST_API_KEY). */
+  propertyRecords: boolean;
   /** How long things may wait, from Settings (lib/sla.ts). */
   targets: Targets;
   /** How borrowers pay, from Settings: shown on funded loans. */
@@ -61,7 +63,7 @@ function outer(s: Book, a: Outer): Book {
   return a.state;
 }
 
-export function StoreProvider({ demo, accountId, viewerName, viewerEmail = "", initialBook, pricing, newLeads = 0, streetView = false, targets = SLA_TARGETS, paymentInstructions = "", referralBonus = 0, reviewUrl = "", lateFeesToInvestors = false, rules = DEMO_RULES, children }: { demo: boolean; accountId: string; viewerName: string; viewerEmail?: string; initialBook?: Book; pricing?: PricingPayload; newLeads?: number; streetView?: boolean; targets?: Targets; paymentInstructions?: string; referralBonus?: number; reviewUrl?: string; lateFeesToInvestors?: boolean; rules?: BookRules; children: React.ReactNode }) {
+export function StoreProvider({ demo, accountId, viewerName, viewerEmail = "", initialBook, pricing, newLeads = 0, streetView = false, propertyRecords = false, targets = SLA_TARGETS, paymentInstructions = "", referralBonus = 0, reviewUrl = "", lateFeesToInvestors = false, rules = DEMO_RULES, children }: { demo: boolean; accountId: string; viewerName: string; viewerEmail?: string; initialBook?: Book; pricing?: PricingPayload; newLeads?: number; streetView?: boolean; propertyRecords?: boolean; targets?: Targets; paymentInstructions?: string; referralBonus?: number; reviewUrl?: string; lateFeesToInvestors?: boolean; rules?: BookRules; children: React.ReactNode }) {
   // Investors' statements and portfolios split late fees the way Settings says, before anything here adds them up.
   setInvestorFees({ lateFees: lateFeesToInvestors });
   applyRules(rules);
@@ -187,7 +189,7 @@ export function StoreProvider({ demo, accountId, viewerName, viewerEmail = "", i
   }, []);
 
   const viewer = useMemo(() => ({ id: accountId, email: viewerEmail }), [accountId, viewerEmail]);
-  const value = useMemo(() => ({ s, dispatch, uploadDoc, uploadCondition, uploadLienFile, uploadPropertyPhoto, uploadRenewal, sendFileMessage, uploadPhoto, applyReply, newLeads, local: isLocal, demo, streetView: streetView && !isLocal, targets, paymentInstructions, referralBonus, reviewUrl, viewerName, viewer, error, clearError: () => setError("") }), [s, dispatch, uploadDoc, uploadCondition, uploadLienFile, uploadPropertyPhoto, uploadRenewal, sendFileMessage, uploadPhoto, applyReply, newLeads, isLocal, demo, streetView, targets, paymentInstructions, referralBonus, reviewUrl, viewerName, viewer, error]);
+  const value = useMemo(() => ({ s, dispatch, uploadDoc, uploadCondition, uploadLienFile, uploadPropertyPhoto, uploadRenewal, sendFileMessage, uploadPhoto, applyReply, newLeads, local: isLocal, demo, streetView: streetView && !isLocal, propertyRecords: propertyRecords && !isLocal, targets, paymentInstructions, referralBonus, reviewUrl, viewerName, viewer, error, clearError: () => setError("") }), [s, dispatch, uploadDoc, uploadCondition, uploadLienFile, uploadPropertyPhoto, uploadRenewal, sendFileMessage, uploadPhoto, applyReply, newLeads, isLocal, demo, streetView, propertyRecords, targets, paymentInstructions, referralBonus, reviewUrl, viewerName, viewer, error]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 export function useStore() { const c = useContext(Ctx); if (!c) throw new Error("no store"); return c; }

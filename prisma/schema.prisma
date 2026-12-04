@@ -215,6 +215,15 @@ model RateWindow {
   expiresAt DateTime
 }
 
+// A property's public records from RentCast (lib/property-lookup.ts), kept under its address so the same property isn't
+// paid for twice: a found record for 30 days, an address the records don't have for 7.
+model PropertyLookup {
+  key       String   @id @map("_id")
+  found     Boolean
+  facts     Json?
+  fetchedAt DateTime
+}
+
 // Spec v3 10.3: every change with before and after values, the actor's address and the request id.
 model AuditEvent {
   id         String   @id @default(uuid()) @map("_id")

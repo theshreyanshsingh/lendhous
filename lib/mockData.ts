@@ -3,6 +3,7 @@
  * Names are tagged "(FAKE)" / "Sample" / "Demo" on purpose so nobody mistakes them for real records.
  */
 import type { Application, BuyBox, Product } from "./engine";
+import type { PropertyRecords } from "./property-records";
 
 export type LoanStatus =
   | "submitted" | "initial_review" | "underwriting" | "term_sheet_issued" | "term_sheet_accepted" | "conditions"
@@ -161,6 +162,8 @@ export interface Deal {
   geo?: { lat: number; lng: number; at: string };
   /** The property's last recorded sale, entered by the processor, for the price-jump check (lib/risk.ts). */
   lastSale?: { price: number; on: string; by: string; at: string };
+  /** The property's public records, looked up from its address when the application came in (lib/property-lookup.ts). Staff only. */
+  records?: PropertyRecords;
   /** What FEMA's flood map says at the property's point (lib/flood-zones.ts). Not mapped isn't the same as no risk. */
   floodMap?: FloodMap;
   /**
