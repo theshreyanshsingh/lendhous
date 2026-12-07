@@ -25,8 +25,11 @@ export const TOPICS: Record<NoticeTopic, TopicInfo> = {
 
 export const CHOICES: Record<TopicChoice, string> = { now: "Email right away", daily: "Once a day, in one email", app: "Only here, no email" };
 
-/** The owners' morning email is its own summary: it never waits for another. */
-const ALWAYS_NOW = ["digest."];
+/**
+ * The owners' morning email is its own summary: it never waits for another. A change to where someone's money goes is a
+ * security notice: it's sent at once whatever they chose.
+ */
+const ALWAYS_NOW = ["digest.", "investor.payee_changed"];
 
 export function topicOf(eventCode: string): NoticeTopic {
   for (const [topic, info] of Object.entries(TOPICS) as [NoticeTopic, TopicInfo][]) if (info.prefixes.some((prefix) => eventCode.startsWith(prefix))) return topic;

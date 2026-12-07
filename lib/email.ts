@@ -2,21 +2,33 @@
 // Lendhous adds legal notices (Spec v3 12.1 "(L)"), which go out whatever the user's preferences say.
 import { randomUUID } from "node:crypto";
 import { encryptField } from "@/lib/crypto";
+import { emailHtml, type EmailAction } from "@/lib/email-layout";
 import { notDeleted, prisma } from "@/lib/prisma";
 import { deliverable, deskRecipients, resolveMailTransport, type MailTransport } from "@/lib/mail-config";
 import { noticeContext } from "@/lib/notifications";
 import { routeNotice, safeLink } from "@/lib/notice-topics";
+import { siteContact } from "@/lib/site-contact";
 import { pushMessage, pushReady, pushTo } from "./push";
 
 type Attachment = { filename: string; content: Buffer };
 
-async function deliver(transport: MailTransport, toEmail: string, subject: string, body: string, replyTo?: string, attachments: Attachment[] = [], headers: Record<string, string> = {}) {
+/** The site's address for a path in the app, for a button in an email; none without NEXT_PUBLIC_APP_URL. */
+const appLink = (path?: string) => { const origin = (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, ""); return origin && path ? `${origin}${path}` : undefined; };
+
+/** The branded HTML that goes out with the plain text (lib/email-layout.ts), with LendHous's details from Settings at the foot. */
+async function htmlFor(subject: string, body: string, action?: EmailAction) {
+  const contact = await siteContact().catch(() => null);
+  return emailHtml({ subject, body, action, footer: contact ? { address: contact.address, nmlsId: contact.nmlsId, phone: contact.phone, email: contact.email } : {} });
+}
+
+async function deliver(transport: MailTransport, toEmail: string, subject: string, body: string, replyTo?: string, attachments: Attachment[] = [], headers: Record<string, string> = {}, action?: EmailAction) {
   const from = process.env.EMAIL_FROM || "Lendhous <team@localhost>";
+  const html = await htmlFor(subject, body, action);
   if (transport === "resend") {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to: [toEmail], subject, text: body, ...(Object.keys(headers).length ? { headers } : {}), ...(replyTo ? { reply_to: replyTo } : {}), ...(attachments.length ? { attachments: attachments.map((file) => ({ filename: file.filename, content: file.content.toString("base64") })) } : {}) }),
+      body: JSON.stringify({ from, to: [toEmail], subject, text: body, html, ...(Object.keys(headers).length ? { headers } : {}), ...(replyTo ? { reply_to: replyTo } : {}), ...(attachments.length ? { attachments: attachments.map((file) => ({ filename: file.filename, content: file.content.toString("base64") })) } : {}) }),
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
@@ -34,7 +46,7 @@ async function deliver(transport: MailTransport, toEmail: string, subject: strin
       secure: port === 465,
       auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD || "" } : undefined,
     });
-    await transporter.sendMail({ from, to: toEmail, subject, text: body, replyTo, attachments, headers });
+    await transporter.sendMail({ from, to: toEmail, subject, text: body, html, replyTo, attachments, headers });
   }
 }
 
@@ -53,7 +65,9 @@ export async function notify(toEmail: string, subject: string, body: string, opt
     console.info(`[lendhous-mail] to=${toEmail} subject=${subject}\n${body}`);
   } else if (route.email) {
     try {
-      await deliver(transport, toEmail, subject, body, options.replyTo);
+      // The page the notice is about gets a button, unless the text already links somewhere.
+      const page = appLink(link);
+      await deliver(transport, toEmail, subject, body, options.replyTo, [], {}, page ? { label: "Open in LendHous", url: page } : undefined);
     } catch (error) {
       delivery = "failed";
       console.error(`[lendhous-mail] ${transport} failed for ${toEmail}:`, error);
@@ -86,14 +100,14 @@ export async function sendSummary(toEmail: string, subject: string, body: string
  * For mail that carries something live, a password link. It skips notify(), so the secret never sits
  * in the notifications table or, when delivery fails, in the log. Returns how it went so the screen can say so.
  */
-async function sendSecret(toEmail: string, subject: string, body: string, attachments: Attachment[] = []): Promise<"sent" | "logged" | "failed"> {
+async function sendSecret(toEmail: string, subject: string, body: string, attachments: Attachment[] = [], action?: EmailAction): Promise<"sent" | "logged" | "failed"> {
   const transport = deliverable(toEmail) ? resolveMailTransport() : "log";
   if (transport === "log") {
     console.info(`[lendhous-mail] to=${toEmail} subject=${subject}${attachments.length ? ` attachments=${attachments.map((file) => file.filename).join(",")}` : ""}\n${body}`);
     return "logged";
   }
   try {
-    await deliver(transport, toEmail, subject, body, undefined, attachments);
+    await deliver(transport, toEmail, subject, body, undefined, attachments, {}, action);
     return "sent";
   } catch (error) {
     console.error(`[lendhous-mail] ${transport} failed for ${toEmail}:`, error);
@@ -103,15 +117,24 @@ async function sendSecret(toEmail: string, subject: string, body: string, attach
 
 export function sendPasswordLink(toEmail: string, link: string, reason: { invitedBy: string; roles: string } | "admin" | "self" | "signup") {
   const invited = typeof reason === "object";
-  if (reason === "signup") return sendSecret(toEmail, "Confirm your email to finish your LendHous account", `Thanks for signing up with LendHous.\n\nConfirm this is your email and choose a password here:\n${link}\n\nThe link works once and expires in seven days. Until you use it, the account can't sign in. If you didn't sign up, ignore this email and nothing happens.`);
+  if (reason === "signup") return sendSecret(toEmail, "Confirm your email to finish your LendHous account", `Thanks for signing up with LendHous.\n\nConfirm this is your email and choose a password here:\n${link}\n\nThe link works once and expires in seven days. Until you use it, the account can't sign in. If you didn't sign up, ignore this email and nothing happens.`, [], { label: "Confirm and set password", url: link });
   const opening = invited ? `${reason.invitedBy} added you to LendHous as ${reason.roles}.` : reason === "admin" ? "Your LendHous administrator sent you a new password link." : "Someone asked to reset the password on your LendHous account.";
-  return sendSecret(toEmail, invited ? "You're invited to LendHous" : "Set a new LendHous password", `${opening}\n\nSet your password here:\n${link}\n\nThe link works once and expires in seven days. If you weren't expecting this, ignore it and nothing changes.`);
+  return sendSecret(toEmail, invited ? "You're invited to LendHous" : "Set a new LendHous password", `${opening}\n\nSet your password here:\n${link}\n\nThe link works once and expires in seven days. If you weren't expecting this, ignore it and nothing changes.`, [], { label: invited ? "Accept the invitation" : "Set a new password", url: link });
 }
 
 /** A photo link is a live key to one upload page, so like a password link it stays out of the notifications table. */
 export function sendPhotoLinkMail(toEmail: string, details: { to: string; sentBy: string; address: string; link: string; expires: string; storm?: string }) {
   if (details.storm) return sendSecret(toEmail, `Photos after ${details.storm}: ${details.address}`, `Hi ${details.to},\n\n${details.storm} has passed. We hope you and everyone at ${details.address} are safe. When it's safe to go, please send LendHous photos of the property: each side, the roof, and any damage. If there's damage, also call your insurance company.\n\nOpen this link on your phone and it will walk you through it. You don't need an account:\n${details.link}\n\nThe link works until ${details.expires}. Please don't forward it.`);
   return sendSecret(toEmail, `Photos needed: ${details.address}`, `Hi ${details.to},\n\n${details.sentBy} asked for photos of the finished work at ${details.address}. They go to LendHous.\n\nOpen this link on your phone and it will walk you through what to photograph. You don't need an account:\n${details.link}\n\nThe link works until ${details.expires}. Please don't forward it. If you weren't expecting this, ignore it.`);
+}
+
+/**
+ * The general contractor's link to a loan's draws (lib/contractor-link.ts). It's a live key to upload lien waivers, so
+ * like a photo link it stays out of the notifications table; the loan records who it went to.
+ */
+export function sendContractorLinkMail(toEmail: string, details: { to: string; sentBy: string; contractor: string; owner: string; address: string; link: string; expires: string }) {
+  const first = details.to.split(" ")[0] || details.to;
+  return sendSecret(toEmail, `Draws and lien waivers: ${details.address}`, `Hi ${first},\n\n${details.sentBy} opened a secure page for ${details.contractor} on ${details.owner}'s project at ${details.address}, which LendHous is financing.\n\nFor each draw it shows where it stands and when it's paid, and it has Florida's lien waiver form filled in for you and for anyone who served a notice to owner. Send the signed waivers, your final payment affidavit on the last draw, and your invoices there. You don't need an account:\n${details.link}\n\nThe link works until ${details.expires}. Please don't forward it. If you weren't expecting this, ignore it.`, [], { label: "Open the draw page", url: details.link });
 }
 
 /**

@@ -1539,6 +1539,7 @@ await page.getByTestId("rollover-all").check();
 await page.getByTestId("save-rollover").click();
 ok("a partner chooses to roll all of a payoff into its next loan", await seen(page.getByTestId("rollover-saved")));
 ok("and sees nothing rolled over is waiting yet", (await page.getByTestId("rollover-credit").innerText()).includes("Nothing rolled over"));
+ok("the partner says how it holds its shares: its own name or an IRA, and beneficiaries", (await page.getByTestId("holding-summary").innerText()).includes("own name") && await seen(page.getByTestId("holding-open")));
 await shot(page, "26-partner-money.png");
 await actAs(SEATS.staff);
 
@@ -2202,6 +2203,13 @@ await tp.getByTestId("agent-send").click();
 ok("and the agent sees what they sent and where the cover stands", await seen(tp.getByTestId("agent-sent")) && await seen(tp.getByTestId("agent-sent-item")) && (await tp.getByTestId("insurance-need-property").innerText()).includes("Sent"));
 ok("then the form moves on to the next policy needed", (await tp.getByTestId("agent-kind").inputValue()) === "flood" && (await tp.getByTestId("agent-file").inputValue()) === "");
 await shot(tp, "62-insurance-agent.png");
+await tp.goto(BASE + "/admin/borrower/d2");
+ok("the borrower can send their contractor the secure draw page", await seen(tp.getByTestId("contractor-link-card")));
+await tp.goto(BASE + "/contractor/demo");
+ok("the contractor's page shows each draw, where it stands and the waivers it needs", (await seen(tp.getByTestId("contractor-portal"))) && (await tp.getByTestId("contractor-draw").count()) === 2 && (await tp.getByTestId("contractor-waiver").count()) === 2);
+await tp.getByTestId("contractor-send-waiver-file").first().setInputFiles({ name: "Waiver.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 fake") });
+ok("and a waiver sent in the preview shows as being checked, with nothing sent", await seen(tp.getByTestId("contractor-said").filter({ hasText: "preview only" })));
+await shot(tp, "63-contractor.png");
 await tools.close();
 
 // cold load of every route in a fresh browser, as the seat that owns it: catches hydration mismatches that

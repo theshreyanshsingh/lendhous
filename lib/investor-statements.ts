@@ -4,7 +4,8 @@
 import type { Book } from "./book";
 import { evaluate } from "./engine";
 import { SERVICING_STRIP_PCT } from "./loan-sale";
-import type { Deal } from "./mockData";
+import type { Deal, Partner } from "./mockData";
+import { titleOf } from "./partner-holding";
 import { reoProceeds } from "./collections";
 import { addMonths, advancesOwed, balanceOf, ledger, noteRateOn, rentalBalance, SERVICED } from "./servicing";
 
@@ -156,7 +157,9 @@ export type Statement = { investor: Investor & { name: string }; month: string; 
 
 /** One investor's month (YYYY-MM): each loan it held, what came in on it, and where it stands at the end. */
 export function statementFor(book: Book, investor: Investor, month: string): Statement {
-  const name = (investor.type === "partner" ? book.partners : book.buyers).find((item) => item.id === investor.id)?.name ?? investor.id;
+  // A partner's shares held by an IRA are titled to its custodian, and so is its statement.
+  const firm = (investor.type === "partner" ? book.partners : book.buyers).find((item) => item.id === investor.id);
+  const name = firm ? (investor.type === "partner" ? titleOf(firm as Partner) : firm.name) : investor.id;
   const lastDay = `${month}-31`;
   const lines = holdingsOf(book, investor)
     // Only loans it held during the month: funded by its end, and bought by its end.

@@ -15,6 +15,7 @@ import { bonusOf } from "./referrals";
 import { budgetBalance, openChanges } from "./budget";
 import { brokerStanding, PRIORITY_TIERS } from "./broker-program";
 import { openDrawCalls, proceedsToSend, unsettledTransfers } from "./capital-moves";
+import { payeeOf } from "./partner-holding";
 import { claimDueOn, latestPromise, nextAction, openBankruptcy, promiseState, stageOf } from "./collections";
 import { openModification } from "./modifications";
 import { askTitle, pendingAsks } from "./late-asks";
@@ -175,7 +176,8 @@ export function workQueue(book: Book, viewer: { id: string; email?: string }, no
   // partners' shares of released draws still to come in. The partner's own deadline is in the label, not a legal one.
   for (const { partner, proceeds } of proceedsToSend(book.partners)) {
     const deal = book.deals.find((item) => item.id === proceeds.dealId);
-    add({ key: `proceeds:${proceeds.id}`, label: `Send ${partner.name} its payoff money ($${proceeds.toSend.toLocaleString("en-US", { maximumFractionDigits: 2 })})`, href: "/admin/capital", deal, since: proceeds.on, priority: 9 });
+    const custodian = payeeOf(partner)?.custodian;
+    add({ key: `proceeds:${proceeds.id}`, label: `Send ${partner.name} its payoff money ($${proceeds.toSend.toLocaleString("en-US", { maximumFractionDigits: 2 })})${custodian ? `, to its IRA's custodian, ${custodian}` : ""}`, href: "/admin/capital", deal, since: proceeds.on, priority: 9 });
   }
   for (const { deal, transfer } of unsettledTransfers(book.deals)) add({ key: `transfer:${transfer.id}`, label: "Settle the share that moved", href: tab(deal, "Capital Routing"), deal, since: transfer.on, priority: 9 });
   for (const deal of book.deals) {

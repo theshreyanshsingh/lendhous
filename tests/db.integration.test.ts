@@ -734,6 +734,75 @@ describe("the insurance agent's link", () => {
   });
 });
 
+describe("the contractor's link", () => {
+  it("takes the contractor's waiver, invoice and forms for a draw, refuses what isn't waiting, and stops when turned off", async () => {
+    const store = await import("@/lib/book-store");
+    const { demoBook } = await import("@/lib/book");
+    const { sealJson } = await import("@/lib/crypto");
+    const links = await import("@/lib/contractor-links");
+    const route = await import("@/app/api/contractor-links/[token]/route");
+    const form = await import("@/app/api/contractor-links/[token]/waiver/route");
+    const staff = { id: "staff-c", name: "Dee Draws", roleCodes: ["ADMIN_OWNER" as const] };
+    const sample = demoBook().deals.find((deal) => deal.id === "d2")!;
+    const done = await store.runAction(staff, { t: "submitApp", app: sample.app, address: "700 Waiver Way", city: "Hollywood", zip: "33020", entityName: "Waiver Test LLC", exitStrategy: "Sell", client: { name: "Cara Contractortest" } }, { trusted: true });
+    if ("error" in done) throw new Error(done.error);
+    const created = done.after.deals[0];
+    const dealId = created.id;
+    await prisma.bookRecord.update({ where: { id: `deals:${dealId}` }, data: { data: sealJson({ ...created, status: "servicing_current", closingDate: "2026-11-01", scope: sample.scope, lienFile: { contractor: "Builder Test Co", notices: [] } }, store.rowContext(`deals:${dealId}`)) } });
+    const drawId = "draw-contractor-test";
+    const draw = { id: drawId, dealId, requestedAt: new Date().toISOString(), by: "Cara Contractortest", note: "", contact: "", photos: [], lines: [{ scopeId: "kitchen", requested: 12_000 }], status: "submitted", approvers: [] };
+    await prisma.bookRecord.create({ data: { id: `draws:${drawId}`, kind: "draws", data: sealJson(draw, store.rowContext(`draws:${drawId}`)) } });
+
+    const expiresAt = new Date(Date.now() + 60 * 86_400_000).toISOString();
+    const opened = await store.runAction(staff, { t: "openContractorLink", dealId, sentTo: "Cam Builder", email: "cam@builder.test", sentBy: "Dee at LendHous", expiresAt }, { trusted: true });
+    if ("error" in opened) throw new Error(opened.error);
+    const token = new URL(await links.createContractorLink(dealId, expiresAt), "http://x").pathname.split("/").pop()!;
+    expect((await prisma.contractorLink.findUniqueOrThrow({ where: { dealId } })).tokenHash).not.toContain(token);
+    const link = await links.openContractorLink(token);
+    expect(link).toMatchObject({ state: "open", view: { contractor: "Builder Test Co", owner: "Waiver Test LLC", draws: [{ id: drawId, stage: "reviewing", waiverAmount: 12_000 }] } });
+    expect(JSON.stringify(link!.view)).not.toMatch(new RegExp(`Cara Contractortest|${created.loanNumber}`));
+
+    const params = { params: Promise.resolve({ token }) };
+    const getForm = (party: string) => form.GET(new Request(`http://x/api/contractor-links/${token}/waiver?draw=${drawId}&party=${party}`), params);
+    const filled = await getForm("contractor");
+    expect(filled.status).toBe(200);
+    expect(filled.headers.get("Content-Type")).toBe("application/pdf");
+    expect(Buffer.from(await filled.arrayBuffer()).subarray(0, 4).toString()).toBe("%PDF");
+    expect((await getForm("nobody")).status).toBe(404);
+
+    const send = (fields: Record<string, string>, file = new File([Buffer.from("%PDF-1.4 signed")], "signed.pdf", { type: "application/pdf" })) => {
+      const body = new FormData();
+      for (const [key, value] of Object.entries({ drawId, ...fields })) body.set(key, value);
+      body.set("file", file);
+      return route.POST(new Request(`http://x/api/contractor-links/${token}`, { method: "POST", body }), params);
+    };
+    const waiver = await send({ what: "waiver", party: "contractor" });
+    expect(waiver.status).toBe(200);
+    expect(((await waiver.json()) as { view: { draws: { waivers: { state: string }[] }[] } }).view.draws[0].waivers[0].state).toBe("sent");
+    const stored = () => store.readBook().then(({ book }) => book.draws.find((item) => item.id === drawId)!);
+    const sentWaiver = (await stored()).waivers![0];
+    expect(sentWaiver).toMatchObject({ partyKey: "contractor", kind: "progress", via: "contractor", sentBy: "Cam Builder (contractor)" });
+    expect(await prisma.document.findUniqueOrThrow({ where: { id: sentWaiver.documentId! } })).toMatchObject({ ownerId: dealId, documentType: "lien_waiver" });
+    // Waiting for the team now: not sent twice, and its form isn't offered again.
+    expect((await send({ what: "waiver", party: "contractor" })).status).toBe(409);
+    expect((await getForm("contractor")).status).toBe(404);
+
+    expect((await send({ what: "invoice" })).status).toBe(200);
+    const invoice = (await stored()).attachments!.find((item) => item.kind === "invoice")!;
+    expect(invoice).toMatchObject({ by: "Cam Builder (contractor)" });
+    expect(await prisma.document.findUniqueOrThrow({ where: { id: invoice.documentId! } })).toMatchObject({ documentType: "draw_invoice" });
+    expect((await send({ what: "invoice" }, new File([Buffer.from("PK")], "invoice.docx"))).status).toBe(400);
+    expect((await send({ what: "affidavit" })).status).toBe(409);
+    expect((await send({ what: "something" })).status).toBe(400);
+
+    await store.runAction(staff, { t: "turnOffContractorLink", dealId }, { trusted: true });
+    await links.deleteContractorLink(dealId);
+    expect(await links.openContractorLink(token)).toBeNull();
+    expect((await send({ what: "invoice" })).status).toBe(404);
+    expect((await getForm("contractor")).status).toBe(404);
+  });
+});
+
 describe("the borrower application link", () => {
   it("prefills from a quote, saves as the borrower goes, and signing starts the loan with private details sealed", async () => {
     const { createApplicationLink, openApplicationLink, signedApplication } = await import("@/lib/application-links");
@@ -1411,10 +1480,17 @@ describe("pre-approval letters", () => {
     expect((await letterByCode(first.code))?.row.number).toBe("PA-2026-0001");
     expect(await letterByCode("PA-2026-0001")).toBeNull();
     expect(await letterByCode("not-a-code")).toBeNull();
-    expect((await letterByCode(first.code))?.state).toBe("valid");
-    expect(await revokeLetter(first.id, "u-owner")).toBe(true);
-    expect(await revokeLetter(first.id, "u-owner")).toBe(false);
-    expect((await letterByCode(first.code))?.state).toBe("revoked");
+    // Read the letter as of a day it's still good: it was issued on November 4 for 30 days.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-10T15:00:00Z") });
+    try {
+      expect((await letterByCode(first.code))?.state).toBe("valid");
+      expect(await revokeLetter(first.id, "u-owner")).toBe(true);
+      expect(await revokeLetter(first.id, "u-owner")).toBe(false);
+      expect((await letterByCode(first.code))?.state).toBe("revoked");
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await letterByCode(third.code))?.state).toBe("expired");
     const letter = (await openLetter(second.id))!;
     const pdf = await letterPdf({ number: letter.row.number, issuedOn: "2026-11-04", expiresOn: letter.row.expiresOn, details: letter.details, issuedBy: letter.details.issuedBy, verifyUrl: verifyUrl(letter.details.code), lender: "LendHous", phone: "(954) 555-0100" });
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");

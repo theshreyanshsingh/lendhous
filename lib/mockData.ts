@@ -140,6 +140,8 @@ export interface Deal {
   titleLink?: TitleLink;
   /** The borrower's insurance agent's link (lib/insurance-agent.ts): the same shape as the title company's. */
   insuranceLink?: TitleLink;
+  /** The general contractor's link for draws (lib/contractor-link.ts): lien waivers, invoices and when each draw is paid. */
+  contractorLink?: TitleLink;
   /** The appraisal from order to report, and a second look at a low value (lib/appraisals.ts). */
   appraisal?: import("./appraisals").AppraisalFile;
   /** Wire instructions for funding, oldest first. Only the newest is live; a change replaces it and has to be verified again. */
@@ -510,8 +512,8 @@ export interface DrawRequestLine { scopeId: string; requested: number; observedP
 /** A photo the borrower took for one budget line from their phone, with where and when (lib/photo-checks.ts). */
 export interface DrawPhoto { id: string; scopeId: string; name: string; at: string; takenAt?: string; lat?: number; lng?: number; documentId?: string; sha256?: string; dhash?: string }
 export type DrawPayee = "borrower" | "contractor" | "joint";
-/** A receipt or a short video the borrower sent with a draw (lib/draw-attachments.ts). */
-export interface DrawAttachment { id: string; kind: "receipt" | "video"; name: string; documentId?: string; scopeId?: string; at: string }
+/** A receipt or a short video the borrower sent with a draw, or an invoice from the contractor's link (lib/draw-attachments.ts). */
+export interface DrawAttachment { id: string; kind: "receipt" | "video" | "invoice"; name: string; documentId?: string; scopeId?: string; at: string; by?: string }
 export interface DrawRequest {
   id: string; dealId: string; requestedAt: string; by: string; note: string; contact: string; photos: string[]; lines: DrawRequestLine[];
   status: "submitted" | "inspecting" | "inspected" | "approved" | "funded" | "rejected"; approved?: number; approvers: string[]; reason?: string; fundedAt?: string; photoIds?: string[];
@@ -624,11 +626,13 @@ export interface FloodDisclosure { given: boolean; flooding?: boolean; claim?: b
 export interface NoticeToOwner { id: string; lienor: string; role: "subcontractor" | "supplier" | "sub_subcontractor" | "other"; servedOn: string; by: string; at: string }
 export interface LienWaiver {
   id: string; partyKey: string; party: string; kind: "progress" | "final"; fileName: string; documentId?: string; sentBy: string; sentAt: string;
+  /** Sent through the contractor's link (lib/contractor-link.ts) rather than by the borrower or the team. */
+  via?: "contractor";
   /** Checked against the statutory form: through what date and for how much, and whether it's conditional on the check clearing (713.20(7)). */
   checked?: { by: string; at: string; throughOn?: string; amount: number; conditional: boolean };
   rejected?: { by: string; at: string; reason: string };
 }
-export interface FinalAffidavit { fileName: string; documentId?: string; sentBy: string; sentAt: string; checked?: { by: string; at: string; unpaidLienors: boolean } }
+export interface FinalAffidavit { fileName: string; documentId?: string; sentBy: string; sentAt: string; via?: "contractor"; checked?: { by: string; at: string; unpaidLienors: boolean } }
 /** sha256 and dhash: the photo's fingerprints, worked out by the browser that sent it, to find it again (lib/photo-checks.ts). */
 export interface RequestPhoto { id: string; scopeId: string; shot: string; name: string; at: string; takenAt?: string; lat?: number; lng?: number; sha256?: string; dhash?: string }
 /** stormId: the property's condition after a storm passed (lib/storms.ts), not finished work. */
@@ -811,6 +815,23 @@ export interface Partner extends InvestorChecks {
   proceeds?: PayoffProceeds[];
   /** Sends its share of each draw as it's released (set by the team, per its participation agreement). */
   fundsDraws?: boolean;
+  /** How it holds its shares, and who gets them if a person holding in their own name dies (lib/partner-holding.ts). */
+  holding?: PartnerHolding;
+}
+/** Someone named to receive a partner's shares: a person, or a trust by its name, date and trustee. pct is of the group. */
+export interface Beneficiary { id: string; kind: "person" | "trust"; name: string; relationship?: string; trustee?: string; trustDate?: string; pct: number }
+export type IraType = "traditional" | "roth" | "sep" | "simple";
+/**
+ * In the partner's own name, or by a self-directed IRA: then each share is titled to the custodian for the IRA owner, and
+ * money from it goes to the custodian. Beneficiaries are for a person holding in their own name; an IRA's are named with
+ * its custodian.
+ */
+export interface PartnerHolding {
+  kind: "own" | "ira";
+  ira?: { custodian: string; owner: string; type: IraType; account: string };
+  primary: Beneficiary[];
+  contingent: Beneficiary[];
+  by: string; at: string;
 }
 /** since and until: the days a partner took over a share from another, or handed its own on (lib/capital-moves.ts). */
 export interface Bid { id: string; dealId: string; partnerId: string; pct: number; lenderRate: number; lenderPoints: number; conditions: string; status: "submitted" | "accepted" | "declined" | "withdrawn"; type: "bid" | "accept_as_offered" | "transfer"; at: string; since?: string; until?: string }

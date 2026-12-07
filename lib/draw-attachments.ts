@@ -1,9 +1,10 @@
 // Receipts and a short video with a draw (docs/competitor-gaps-2026-11-09.md, rank 30). A phone video walking through the
 // work, and the receipts for materials, give the team more to judge a photo review by than still photos. Videos keep to
-// the same 15 MB as any upload, which is about 15 seconds from a phone: up to three clips. Pure.
+// the same 15 MB as any upload, which is about 15 seconds from a phone: up to three clips. The contractor's invoices come
+// later, through its own link (lib/contractor-link.ts), as photos or PDFs like receipts. Pure.
 import type { DrawAttachment } from "./mockData";
 
-export const ATTACHMENT_RULES = { maxVideos: 3, maxReceipts: 20, maxBytes: 15 * 1024 * 1024 };
+export const ATTACHMENT_RULES = { maxVideos: 3, maxReceipts: 20, maxInvoices: 20, maxBytes: 15 * 1024 * 1024 };
 export const VIDEO_TYPES = new Set(["mp4", "mov", "webm"]);
 export const RECEIPT_TYPES = new Set(["jpg", "jpeg", "png", "webp", "heic", "heif", "pdf"]);
 
@@ -26,6 +27,11 @@ export function attachmentProblem(files: { name: string; size: number; kind: Dra
 export function attachmentSummary(attachments: DrawAttachment[] = []) {
   const videos = attachments.filter((item) => item.kind === "video").length;
   const receipts = attachments.filter((item) => item.kind === "receipt").length;
+  const invoices = attachments.filter((item) => item.kind === "invoice").length;
   const parts = [videos ? `${videos} video${videos === 1 ? "" : "s"}` : "", receipts ? `${receipts} receipt${receipts === 1 ? "" : "s"}` : ""].filter(Boolean);
-  return parts.length ? `With the request: ${parts.join(" and ")}.` : null;
+  const lines = [parts.length ? `With the request: ${parts.join(" and ")}.` : "", invoices ? `From the contractor: ${invoices} invoice${invoices === 1 ? "" : "s"}.` : ""].filter(Boolean);
+  return lines.length ? lines.join(" ") : null;
 }
+
+/** What each file is, in a word, wherever a draw's files are listed. */
+export const ATTACHMENT_WORD: Record<DrawAttachment["kind"], string> = { video: "Video", receipt: "Receipt", invoice: "Invoice" };

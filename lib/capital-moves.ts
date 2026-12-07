@@ -18,7 +18,8 @@ export const ROLLOVER: Record<RolloverChoice, { label: string; detail: string }>
   principal: { label: "Roll the principal, send the interest", detail: "The principal waits for your next loan with LendHous, so you don't wire it again; the interest is sent to you." },
   all: { label: "Roll all of it", detail: "Principal and interest both wait for your next loan with LendHous." },
 };
-export const rolloverOf = (partner: Pick<Partner, "rollover"> | undefined): RolloverChoice => partner?.rollover?.choice ?? "send";
+// An IRA's money goes back to its custodian: it can't wait with LendHous for the next loan (lib/partner-holding.ts).
+export const rolloverOf = (partner: Pick<Partner, "rollover" | "holding"> | undefined): RolloverChoice => (partner?.holding?.kind === "ira" ? "send" : partner?.rollover?.choice ?? "send");
 
 const round2 = (amount: number) => Math.round(amount * 100) / 100;
 const ENDED = ["declined", "withdrawn"];
@@ -129,6 +130,24 @@ export function moveShare(book: Book, deal: Deal, transfer: ShareTransfer, bidId
     bids: [...taken, ...bids],
     deals: book.deals.map((item) => (item.id === deal.id ? { ...item, allocations, route, transfers: [...(item.transfers ?? []), transfer], teaserSentTo: transfer.to === "gt-main" || item.teaserSentTo.includes(transfer.to) ? item.teaserSentTo : [...item.teaserSentTo, transfer.to] } : item)),
   };
+}
+
+/**
+ * Why a partner can't switch between holding in its own name and holding by an IRA now, or null. Shares already titled
+ * one way can't move to the other (a person's own share sold to their IRA, or the reverse, is a prohibited transaction),
+ * and money owed or rolled over belongs to whoever held the loan. A move to a new custodian for the same IRA is fine.
+ */
+export function holdingKindLock(book: Pick<Book, "bids" | "deals" | "partners">, partnerId: string): string | null {
+  const holds = book.bids.some((bid) => {
+    if (bid.partnerId !== partnerId || bid.status !== "accepted" || bid.until) return false;
+    const deal = book.deals.find((item) => item.id === bid.dealId);
+    return Boolean(deal) && !ENDED.includes(deal!.status) && deal!.status !== "paid_off" && !deal!.reo?.sold;
+  });
+  if (holds) return "Shares already held are titled the way they are now, so this can't switch until they're paid off. To invest the other way, set up a separate partner account.";
+  const partner = book.partners.find((item) => item.id === partnerId);
+  if ((partner?.proceeds ?? []).some((item) => item.toSend > 0 && !item.sent)) return "Payoff money is still to be sent the way the shares are held now. This can switch once it's sent.";
+  if (creditOf(book, partnerId) > 0) return "Rolled-over money is waiting with LendHous for the next loan. Use it on a loan first, then switch.";
+  return null;
 }
 
 /** Payoff money LendHous still owes partners, oldest first. */

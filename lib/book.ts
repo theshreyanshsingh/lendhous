@@ -31,7 +31,8 @@ import { addProblem, changeProblem, DEFAULT_LIBRARY, fromTemplate, libraryOf, mi
 import { chosenTerms, draftSheet, exceptionDecisionProblem, exceptionReasons, exceptionRequestProblem, issueProblem as sheetProblem, latestSheet, matrixOf, pricedApp, respondProblem, startingTerms, termSheetChecks, type Prepay } from "./term-sheets";
 import { optionAt } from "./buy-down";
 import { DEMO_TEAM, seedDeals, seedBids, seedDraws, seedLoanSales, seedLoanOffers, seedMessages, seedPhotoRequests, DEMO_SPONSORS, capitalSources, partners as seedPartners, brokers as seedBrokers, loanBuyers, BORROWER_ID, DEMO_PARTNER_ID, DEMO_BUYER_ID, DEMO_BROKER_ID, type FileCheck, type AwayNotice, type AskedWhy, type SettlementCheck, type Permit, type DrawAttachment, type SellerIdMethod, type TaxCheck, type Broker, type ClosingAgent, type Closure, type Deal, type DefaultKind, type Bid, type DrawRequest, type DrawRequestLine, type DrawPhoto, type DrawCall, type FloodMap, type PortfolioProperty, type PropertyRelease, type RolloverChoice, type ShareTransfer, type LoanExtension, type LoanMessage, type Screening, type WireInstruction, type Partner, type PayoffChannel, type PayoffLetter, type PayoffRequest, type NoticeToOwner, type LienWaiver, type ConditionTemplate, type LoanCondition, type DocStatus, type CapitalSource, type LoanBuyer, type LoanOffer, type LoanSale, type LoanPayment, type LoanStatus, type TeamMember, type PaymentMethod, type PhotoRequest, type RequestPhoto, type ScopeLine, type Sponsor, type StageEntry, type PolicyKind, type InsurancePolicy, type InsuranceRenewal, type ChangeOrder, type AdvanceKind, type Bankruptcy, type ContactChannel, type ContactOutcome, type DeliveryMethod, type ForeclosureStep, type LoanModification, type NoticeKind, type Payoff } from "./mockData";
-import { closingShare, creditOf, currentBids, drawCallsFor, moveShare, payoffProceeds, ROLLOVER, transferProblem, transferQuote } from "./capital-moves";
+import { closingShare, creditOf, currentBids, drawCallsFor, holdingKindLock, moveShare, payoffProceeds, ROLLOVER, transferProblem, transferQuote } from "./capital-moves";
+import { cleanHolding, holdingProblem } from "./partner-holding";
 import { portfolioApp, releaseQuote, scheduleProblem } from "./portfolio";
 import { applyFloodMap, withFloodFollowUps } from "./flood-zones";
 import { afterCheck, freshInspectionNeeded, type StormCheck, type StormWatch } from "./storms";
@@ -47,6 +48,7 @@ import { stalledToAsk } from "./project-pace";
 import { followUpProblem } from "./surveys";
 import { answerProblem as valueAnswerProblem, datesProblem, deliveredProblem, needsArv, orderProblem, reviewProblem, type CompSale } from "./appraisals";
 import type { AgentPolicyInput, PolicyCheck } from "./insurance-agent";
+import { contractorUploadProblem } from "./contractor-link";
 import { DEMO_REPLIES, replyProblem, viewProblem, type PipelineFilters, type PipelineView, type SavedReply } from "./staff-tools";
 import { agentChecks, agentView } from "./insurance-agent";
 import { cleanParcels, TAX_STATUS, taxReminder } from "./property-taxes";
@@ -116,6 +118,10 @@ export type BookAction =
   | { t: "openInsuranceLink"; dealId: string; sentTo: string; email: string; sentBy: string; expiresAt: string }
   | { t: "turnOffInsuranceLink"; dealId: string }
   | { t: "agentPolicy"; dealId: string; renewalId: string; policy: AgentPolicyInput; checks: PolicyCheck[]; fileName: string; documentId?: string; by: string }
+  /** The general contractor's link (lib/contractor-link.ts), made or turned off by the server, and an invoice sent through it. */
+  | { t: "openContractorLink"; dealId: string; sentTo: string; email: string; sentBy: string; expiresAt: string }
+  | { t: "turnOffContractorLink"; dealId: string }
+  | { t: "contractorInvoice"; drawId: string; fileName: string; documentId?: string; by: string }
   /** Staff speed-ups (lib/staff-tools.ts): the team's saved replies, and a person's own saved pipeline views. */
   | { t: "saveReply"; replyId: string; title: string; text: string; by: string }
   | { t: "deleteReply"; replyId: string }
@@ -155,6 +161,8 @@ export type BookAction =
   | { t: "setRollover"; partnerId: string; choice: RolloverChoice; by: string }
   | { t: "sendProceeds"; partnerId: string; proceedsId: string; on: string; reference: string; by: string }
   | { t: "setFundsDraws"; partnerId: string; on: boolean }
+  /** How a partner holds its shares: in its own name with any beneficiaries, or by an IRA through its custodian. */
+  | { t: "saveHolding"; partnerId: string; holding: import("./partner-holding").HoldingInput; by: string }
   | { t: "transferShare"; dealId: string; from: string; to: string; on: string; rate?: number; by: string }
   | { t: "settleTransfer"; dealId: string; transferId: string; on: string; reference: string; by: string }
   | { t: "drawCallSent"; dealId: string; callId: string; on: string; reference: string; by: string }
@@ -263,8 +271,8 @@ export type BookAction =
   /** The team checked a renewal: accepted, it becomes the policy on file; sent back, the borrower sees why. */
   | { t: "decideRenewal"; dealId: string; renewalId: string; accept: boolean; mortgagee: boolean; windIncluded?: boolean; coverage?: number; note: string; by: string }
   /** A lien waiver or the final affidavit came in for a draw. The server records it once the file is stored; a demo browser keeps the name only. */
-  | { t: "lienWaiverReceived"; drawId: string; partyKey: string; kind: "progress" | "final"; fileName: string; documentId?: string; by: string }
-  | { t: "affidavitReceived"; drawId: string; fileName: string; documentId?: string; by: string }
+  | { t: "lienWaiverReceived"; drawId: string; partyKey: string; kind: "progress" | "final"; fileName: string; documentId?: string; by: string; via?: "contractor" }
+  | { t: "affidavitReceived"; drawId: string; fileName: string; documentId?: string; by: string; via?: "contractor" }
   | { t: "checkLienWaiver"; drawId: string; waiverId: string; amount: number; throughOn?: string; conditional: boolean; by: string }
   | { t: "rejectLienWaiver"; drawId: string; waiverId: string; reason: string; by: string }
   | { t: "checkAffidavit"; drawId: string; unpaidLienors: boolean; by: string }
@@ -872,6 +880,16 @@ function apply(s: Book, a: BookAction): Book {
       if (!deal.insuranceLink || deal.insuranceLink.status === "off") return s;
       return { ...s, deals: upd(a.dealId, (d) => ({ ...d, insuranceLink: { ...d.insuranceLink!, status: "off" } })), audit: log(`${deal.loanNumber}: insurance agent's link turned off`) };
     }
+    case "openContractorLink": {
+      const deal = s.deals.find((d) => d.id === a.dealId)!;
+      const contractorLink = { sentTo: a.sentTo, email: a.email, sentBy: a.sentBy, sentAt: now(), expiresAt: a.expiresAt, status: "open" as const };
+      return { ...s, deals: upd(a.dealId, (d) => ({ ...d, contractorLink })), audit: log(`${deal.loanNumber}: contractor's link sent to ${a.sentTo}`) };
+    }
+    case "turnOffContractorLink": {
+      const deal = s.deals.find((d) => d.id === a.dealId)!;
+      if (!deal.contractorLink || deal.contractorLink.status === "off") return s;
+      return { ...s, deals: upd(a.dealId, (d) => ({ ...d, contractorLink: { ...d.contractorLink!, status: "off" } })), audit: log(`${deal.loanNumber}: contractor's link turned off`) };
+    }
     case "agentPolicy": {
       const deal = s.deals.find((d) => d.id === a.dealId)!;
       const p = a.policy;
@@ -1036,6 +1054,14 @@ function apply(s: Book, a: BookAction): Book {
       return { ...s, partners: s.partners.map((p) => (p.id === a.partnerId ? { ...p, proceeds: p.proceeds!.map((x) => (x.id === a.proceedsId ? { ...x, sent: { on: a.on, reference: a.reference.trim(), by: a.by, at: now() } } : x)) } : p)), audit: log(`${item.loanNumber}: ${money(item.toSend)} of payoff money sent to ${partner.name}`) };
     }
     case "setFundsDraws": return { ...s, partners: s.partners.map((p) => (p.id === a.partnerId ? { ...p, fundsDraws: a.on } : p)), audit: log(`${s.partners.find((p) => p.id === a.partnerId)?.name ?? a.partnerId} ${a.on ? "sends its share of each draw as it's released" : "funds its whole share at closing"}`) };
+    case "saveHolding": {
+      const partner = s.partners.find((p) => p.id === a.partnerId);
+      if (!partner || holdingProblem(partner, a.holding, serviceDay(s))) return s;
+      if ((partner.holding?.kind ?? "own") !== a.holding.kind && holdingKindLock(s, partner.id)) return s;
+      const holding = { ...cleanHolding(a.holding), by: a.by, at: now() };
+      const what = holding.kind === "ira" ? `held by an IRA through ${holding.ira!.custodian}` : `held in its own name, ${holding.primary.length ? `${holding.primary.length + holding.contingent.length} beneficiar${holding.primary.length + holding.contingent.length === 1 ? "y" : "ies"} named` : "no beneficiaries named"}`;
+      return { ...s, partners: s.partners.map((p) => (p.id === a.partnerId ? { ...p, holding } : p)), audit: log(`${partner.name}: shares ${what}, saved by ${a.by}`) };
+    }
     case "transferShare": {
       const deal = s.deals.find((d) => d.id === a.dealId)!;
       const old = currentBids(s, deal.id).find((bid) => bid.partnerId === a.from);
@@ -1537,11 +1563,19 @@ function apply(s: Book, a: BookAction): Book {
       const draw = s.draws.find((d) => d.id === a.drawId);
       const deal = draw && s.deals.find((d) => d.id === draw.dealId);
       if (!draw || !deal || draw.status === "funded" || draw.status === "rejected") return s;
-      if (a.t === "affidavitReceived") return { ...s, draws: s.draws.map((d) => (d.id === a.drawId ? { ...d, affidavit: { fileName: a.fileName, ...(a.documentId ? { documentId: a.documentId } : {}), sentBy: a.by, sentAt: now() } } : d)), audit: log(`${deal.loanNumber}: contractor's final affidavit received`) };
+      const via = a.via === "contractor" ? { via: "contractor" as const } : {};
+      if (a.t === "affidavitReceived") return { ...s, draws: s.draws.map((d) => (d.id === a.drawId ? { ...d, affidavit: { fileName: a.fileName, ...(a.documentId ? { documentId: a.documentId } : {}), sentBy: a.by, sentAt: now(), ...via } } : d)), audit: log(`${deal.loanNumber}: contractor's final affidavit received${a.via ? " through the contractor's link" : ""}`) };
       const party = partiesFor(deal.lienFile, "9999-12-31").find((item) => item.key === a.partyKey);
       if (!party) return s;
-      const waiver: LienWaiver = { id: `lw${uid()}`, partyKey: party.key, party: party.name, kind: a.kind, fileName: a.fileName, ...(a.documentId ? { documentId: a.documentId } : {}), sentBy: a.by, sentAt: now() };
-      return { ...s, draws: s.draws.map((d) => (d.id === a.drawId ? { ...d, waivers: [...(d.waivers ?? []), waiver] } : d)), audit: log(`${deal.loanNumber}: ${a.kind} lien waiver from ${party.name} received`) };
+      const waiver: LienWaiver = { id: `lw${uid()}`, partyKey: party.key, party: party.name, kind: a.kind, fileName: a.fileName, ...(a.documentId ? { documentId: a.documentId } : {}), sentBy: a.by, sentAt: now(), ...via };
+      return { ...s, draws: s.draws.map((d) => (d.id === a.drawId ? { ...d, waivers: [...(d.waivers ?? []), waiver] } : d)), audit: log(`${deal.loanNumber}: ${a.kind} lien waiver from ${party.name} received${a.via ? " through the contractor's link" : ""}`) };
+    }
+    case "contractorInvoice": {
+      const draw = s.draws.find((d) => d.id === a.drawId);
+      const deal = draw && s.deals.find((d) => d.id === draw.dealId);
+      if (!draw || !deal || contractorUploadProblem(deal, draw, { what: "invoice", drawId: draw.id }, serviceDay(s))) return s;
+      const invoice: DrawAttachment = { id: `da${uid()}`, kind: "invoice", name: a.fileName, ...(a.documentId ? { documentId: a.documentId } : {}), at: now(), by: a.by };
+      return { ...s, draws: s.draws.map((d) => (d.id === a.drawId ? { ...d, attachments: [...(d.attachments ?? []), invoice] } : d)), audit: log(`${deal.loanNumber}: invoice from the contractor for a draw`) };
     }
     case "checkLienWaiver": case "rejectLienWaiver": {
       const draw = s.draws.find((d) => d.id === a.drawId)!;

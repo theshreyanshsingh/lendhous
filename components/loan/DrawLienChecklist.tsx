@@ -92,7 +92,7 @@ export function DrawLienChecklist({ deal, draw, side }: { deal: Deal; draw: Draw
                 <span className="min-w-0">{party.name}<span className="text-xs text-muted-foreground"> · {party.key === "contractor" ? "contractor" : "served a notice to owner"}</span></span>
                 <span className={`text-xs ${latest?.checked ? "text-good" : latest && !latest.rejected ? "text-link" : "text-warn"}`} data-testid="lien-party-status">{latest?.checked ? "Checked" : latest && !latest.rejected ? (side === "team" ? "To check" : "We're checking it") : latest?.rejected ? "Sent back" : "Needed"}</span>
               </div>
-              {latest && <p className="text-xs text-muted-foreground">{fileLink(latest.fileName, latest.documentId, local)} · {shortDate(latest.sentAt)}{latest.checked ? ` · ${usd(latest.checked.amount, 2)}${latest.checked.throughOn ? ` through ${latest.checked.throughOn}` : ""}${latest.checked.conditional ? ", conditional on payment" : ""}` : ""}</p>}
+              {latest && <p className="text-xs text-muted-foreground">{fileLink(latest.fileName, latest.documentId, local)} · {shortDate(latest.sentAt)}{latest.via === "contractor" ? " · from the contractor's link" : ""}{latest.checked ? ` · ${usd(latest.checked.amount, 2)}${latest.checked.throughOn ? ` through ${latest.checked.throughOn}` : ""}${latest.checked.conditional ? ", conditional on payment" : ""}` : ""}</p>}
               {latest?.rejected && <p className="text-xs text-warn">Sent back: {latest.rejected.reason}</p>}
               {side === "team" && latest && !latest.checked && !latest.rejected && <CheckWaiver draw={draw} waiver={latest} />}
               {(!latest || latest.rejected) && (
@@ -107,7 +107,7 @@ export function DrawLienChecklist({ deal, draw, side }: { deal: Deal; draw: Draw
         {final && parties.length > 0 && (
           <li className="py-2" data-testid="lien-affidavit">
             <div className="flex flex-wrap items-center justify-between gap-2"><span>Contractor&apos;s final payment affidavit <span className="text-xs text-muted-foreground">(713.06(3)(d))</span></span><span className={`text-xs ${draw.affidavit?.checked ? (draw.affidavit.checked.unpaidLienors ? "text-bad" : "text-good") : draw.affidavit ? "text-link" : "text-warn"}`}>{draw.affidavit?.checked ? (draw.affidavit.checked.unpaidLienors ? "Lists unpaid lienors" : "Checked") : draw.affidavit ? "To check" : "Needed"}</span></div>
-            {draw.affidavit && <p className="text-xs text-muted-foreground">{fileLink(draw.affidavit.fileName, draw.affidavit.documentId, local)} · {shortDate(draw.affidavit.sentAt)}</p>}
+            {draw.affidavit && <p className="text-xs text-muted-foreground">{fileLink(draw.affidavit.fileName, draw.affidavit.documentId, local)} · {shortDate(draw.affidavit.sentAt)}{draw.affidavit.via === "contractor" ? " · from the contractor's link" : ""}</p>}
             {side === "team" && draw.affidavit && !draw.affidavit.checked && (
               <div className="mt-1 flex flex-wrap gap-2">
                 <button type="button" className={`btn-primary ${small}`} data-testid="affidavit-paid" onClick={() => void dispatch({ t: "checkAffidavit", drawId: draw.id, unpaidLienors: false, by: viewerName })}>Everyone&apos;s paid in full</button>

@@ -5,6 +5,7 @@ import { Badge, Section, usd } from "@/components/ui";
 import { useServiceDay } from "@/components/loan/use-service-day";
 import { creditOf, openDrawCalls, proceedsToSend, ROLLOVER, unsettledTransfers } from "@/lib/capital-moves";
 import { shortDay } from "@/lib/format";
+import { payeeOf, recentlyChanged } from "@/lib/partner-holding";
 import { useStore } from "@/lib/store";
 
 /**
@@ -34,6 +35,17 @@ export function CapitalDesk() {
                 return (
                   <li key={item.id} className="py-2" data-testid="proceeds-due">
                     <div className="flex flex-wrap items-baseline justify-between gap-2"><span className="min-w-0">{partner.name} · {item.loanNumber} paid off {shortDay(item.on)}<small className="block text-xs text-muted-foreground">{ROLLOVER[item.choice].label}{item.rolled ? ` · ${usd(item.rolled, 2)} rolled over` : ""}</small></span><b className="tabular-nums">{usd(item.toSend, 2)}</b></div>
+                    {(() => {
+                      // An IRA's money goes to its custodian, for the IRA, never to the owner.
+                      const payee = payeeOf(partner);
+                      if (!payee) return null;
+                      return (
+                        <div className="mt-1 space-y-0.5 text-xs" data-testid="proceeds-pay-to">
+                          <p>Pay to <b className="wrap-anywhere">{payee.title}</b>, on {payee.custodian}&apos;s own wire instructions, not to the IRA&apos;s owner.</p>
+                          {today && recentlyChanged(payee.changedOn, today) && <p className="text-warn" data-testid="proceeds-payee-changed">Changed on {shortDay(payee.changedOn)} by {payee.by}. Call the partner on a number you already have to confirm before sending.</p>}
+                        </div>
+                      );
+                    })()}
                     <div className="mt-1 flex flex-wrap items-end gap-2">
                       <label className="block"><span className="label">Sent on</span><input type="date" className="desk-input w-auto!" data-testid="proceeds-sent-on" max={today} value={draft.on || today} onChange={(event) => setSent({ ...sent, [item.id]: { ...draft, on: event.target.value } })} /></label>
                       <label className="block min-w-0 flex-1 basis-40"><span className="label">Wire reference</span><input className="desk-input" data-testid="proceeds-reference" maxLength={80} value={draft.reference} onChange={(event) => setSent({ ...sent, [item.id]: { ...draft, reference: event.target.value } })} /></label>

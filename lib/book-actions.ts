@@ -13,6 +13,7 @@ const method = z.enum(["wire", "ach", "check", "other"]);
 // A regular payment can also come from the loan's interest reserve; a payoff never does.
 const paymentMethod = z.enum(["wire", "ach", "check", "other", "reserve"]);
 const policyKind = z.enum(["hazard", "windstorm", "flood", "builders_risk"]);
+const beneficiary = z.object({ id, kind: z.enum(["person", "trust"]), name: text(120), relationship: text(60).optional(), trustee: text(120).optional(), trustDate: date.optional(), pct: z.number().finite().min(0).max(100) });
 
 const application = z.object({
   product,
@@ -169,6 +170,11 @@ const schema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("setRollover"), partnerId: id, choice: z.enum(["send", "principal", "all"]), by: z.string().max(120) }),
   z.object({ t: z.literal("sendProceeds"), partnerId: id, proceedsId: id, on: date, reference: text(80), by: z.string().max(120) }),
   z.object({ t: z.literal("setFundsDraws"), partnerId: id, on: z.boolean() }),
+  z.object({ t: z.literal("saveHolding"), partnerId: id, by: z.string().max(120), holding: z.object({
+    kind: z.enum(["own", "ira"]),
+    ira: z.object({ custodian: text(120), owner: text(120), type: z.enum(["traditional", "roth", "sep", "simple"]), account: text(30) }).optional(),
+    primary: z.array(beneficiary).max(10), contingent: z.array(beneficiary).max(10),
+  }) }),
   z.object({ t: z.literal("transferShare"), dealId: id, from: id, to: id, on: date, rate: z.number().min(0).max(100).optional(), by: z.string().max(120) }),
   z.object({ t: z.literal("settleTransfer"), dealId: id, transferId: id, on: date, reference: text(80), by: z.string().max(120) }),
   z.object({ t: z.literal("drawCallSent"), dealId: id, callId: id, on: date, reference: text(80), by: z.string().max(120) }),

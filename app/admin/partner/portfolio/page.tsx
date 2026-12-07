@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { InvestorStatements } from "@/components/InvestorStatements";
 import { LoanOutlook } from "@/components/HolderOutlook";
+import { PartnerHoldingPanel } from "@/components/PartnerHolding";
 import { PartnerMoney } from "@/components/PartnerMoney";
 import { PortfolioCharts } from "@/components/charts/PortfolioCharts";
 import { PageIntro } from "@/components/page-intro";
@@ -62,6 +63,7 @@ export default function PartnerPortfolio() {
         </ul>
       </Section>
       <PartnerMoney partnerId={me.id} />
+      <PartnerHoldingPanel partnerId={me.id} side="firm" />
       <InvestorStatements investor={{ type: "partner", id: me.id }} />
     </div>
   );

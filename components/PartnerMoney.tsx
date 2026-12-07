@@ -4,6 +4,7 @@ import { Badge, Section, usd } from "@/components/ui";
 import { useServiceDay } from "@/components/loan/use-service-day";
 import { creditOf, ROLLOVER, rolloverOf } from "@/lib/capital-moves";
 import { shortDay } from "@/lib/format";
+import { payeeOf } from "@/lib/partner-holding";
 import type { Deal, DrawCall, RolloverChoice } from "@/lib/mockData";
 import { useStore } from "@/lib/store";
 
@@ -21,24 +22,31 @@ export function PartnerMoney({ partnerId }: { partnerId: string }) {
   const proceeds = [...(me.proceeds ?? [])].sort((a, b) => b.on.localeCompare(a.on));
   const calls = s.deals.flatMap((deal) => (deal.drawCalls ?? []).filter((call) => call.partnerId === me.id).map((call) => ({ deal, call })));
   const save = async () => { if (await dispatch({ t: "setRollover", partnerId: me.id, choice, by: viewerName })) setSaved(true); };
+  const payee = payeeOf(me);
   return (
     <>
       {calls.length > 0 && <DrawCalls calls={calls} />}
       <Section title="When a loan pays off">
         <div className="space-y-3 text-sm" data-testid="rollover">
-          <fieldset className="space-y-2">
-            <legend className="sr-only">What happens to your money when a loan pays off</legend>
-            {(Object.keys(ROLLOVER) as RolloverChoice[]).map((key) => (
-              <label key={key} className="flex items-start gap-2">
-                <input type="radio" name="rollover" className="mt-1" data-testid={`rollover-${key}`} checked={choice === key} onChange={() => { setChoice(key); setSaved(false); }} />
-                <span><span className="font-medium">{ROLLOVER[key].label}</span><small className="block text-xs text-muted-foreground">{ROLLOVER[key].detail}</small></span>
-              </label>
-            ))}
-          </fieldset>
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className="btn-primary" data-testid="save-rollover" disabled={choice === rolloverOf(me)} onClick={() => void save()}>Save</button>
-            {saved && choice === rolloverOf(me) && <span className="text-xs text-good" role="status" data-testid="rollover-saved">Saved. It applies to every loan you hold that pays off from now on.</span>}
-          </div>
+          {payee ? (
+            <p data-testid="rollover-custodian">Your shares are held by your IRA, so each payoff, principal and interest, goes back to {payee.custodian} for the IRA. It can&apos;t wait with LendHous for your next loan.</p>
+          ) : (
+            <>
+              <fieldset className="space-y-2">
+                <legend className="sr-only">What happens to your money when a loan pays off</legend>
+                {(Object.keys(ROLLOVER) as RolloverChoice[]).map((key) => (
+                  <label key={key} className="flex items-start gap-2">
+                    <input type="radio" name="rollover" className="mt-1" data-testid={`rollover-${key}`} checked={choice === key} onChange={() => { setChoice(key); setSaved(false); }} />
+                    <span><span className="font-medium">{ROLLOVER[key].label}</span><small className="block text-xs text-muted-foreground">{ROLLOVER[key].detail}</small></span>
+                  </label>
+                ))}
+              </fieldset>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" className="btn-primary" data-testid="save-rollover" disabled={choice === rolloverOf(me)} onClick={() => void save()}>Save</button>
+                {saved && choice === rolloverOf(me) && <span className="text-xs text-good" role="status" data-testid="rollover-saved">Saved. It applies to every loan you hold that pays off from now on.</span>}
+              </div>
+            </>
+          )}
           <p className="text-muted-foreground" data-testid="rollover-credit">{credit > 0 ? <>Rolled over and waiting for your next loan: <b className="text-foreground">{usd(credit, 2)}</b>. It goes toward your share of the next deal you win, so you wire less.</> : "Nothing rolled over is waiting for a loan."}</p>
           {proceeds.length > 0 && (
             <ul className="divide-y divide-border border-t border-border" data-testid="proceeds">

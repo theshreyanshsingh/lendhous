@@ -5,6 +5,7 @@ import { shortDay } from "@/lib/format";
 import { maskAccount } from "@/lib/closing";
 import type { Deal } from "@/lib/mockData";
 import { FUNDING_STAGES, toWire } from "@/lib/partner-funding";
+import { payeeOf } from "@/lib/partner-holding";
 import { useStore } from "@/lib/store";
 import { useServiceDay } from "./use-service-day";
 
@@ -29,6 +30,7 @@ export function PartnerFunds({ deal, side }: { deal: Deal; side: "partner" | "te
       <Section title="Fund your share" right={status}>
         <div className="space-y-3 text-sm" data-testid="partner-funding">
           <p>Your share for closing is <b data-testid="partner-funding-amount">{usd(funding.amount)}</b>.{funding.drawsAsReleased ? " Your share of the holdback comes draw by draw, as each is released." : ""}</p>
+          {(() => { const payee = payeeOf(s.partners.find((item) => item.id === funding.partnerId) ?? {}); return payee ? <p className="text-xs text-muted-foreground" data-testid="partner-funding-custodian">Your share is titled to {payee.title}. Ask {payee.custodian} to send it from your IRA, not from your own account.</p> : null; })()}
           {funding.fromCredit ? <p data-testid="partner-funding-credit">{usd(funding.fromCredit, 2)} of it comes from money rolled over from a loan that paid off, so {toWire(funding) > 0 ? <>send <b>{usd(toWire(funding), 2)}</b>.</> : "there's nothing to send."}</p> : null}
           {funding.received ? <p className="text-muted-foreground">LendHous confirmed it arrived in escrow on {shortDay(funding.received.on)}.</p>
             : funding.sent ? <p className="text-muted-foreground">You sent it on {shortDay(funding.sent.on)}{funding.sent.reference ? ` (reference ${funding.sent.reference})` : ""}. LendHous will confirm when it arrives.</p>
@@ -61,6 +63,7 @@ export function PartnerFunds({ deal, side }: { deal: Deal; side: "partner" | "te
     <Section title="Partner's share" right={status}>
       <div className="space-y-2 text-sm" data-testid="team-partner-funding">
         <p>{partner} funds <b>{usd(funding.amount)}</b> of this loan{funding.drawsAsReleased ? " at closing, and its share of each draw as it's released" : ""}.{funding.fromCredit ? ` ${usd(funding.fromCredit, 2)} comes from its rolled-over money, so it wires ${usd(toWire(funding), 2)}.` : ""}{funding.sent ? ` They sent it on ${shortDay(funding.sent.on)}${funding.sent.reference ? ` (reference ${funding.sent.reference})` : ""}.` : ready ? " They see the verified escrow wire on their loan page and say here when it's sent." : ""}</p>
+        {(() => { const payee = payeeOf(s.partners.find((item) => item.id === funding.partnerId) ?? {}); return payee ? <p className="text-xs text-muted-foreground" data-testid="team-funding-custodian">Held by an IRA: the share is titled to {payee.title}, so the money comes from {payee.custodian}.</p> : null; })()}
         {funding.received ? <p className="text-muted-foreground">Confirmed in escrow on {shortDay(funding.received.on)} by {funding.received.by}.</p> : ready && (
           <div className="flex flex-wrap items-end gap-2">
             <label className="block"><span className="label">Arrived in escrow on</span><input type="date" className="desk-input w-auto!" data-testid="partner-received-on" max={today} value={on || today} onChange={(event) => setOn(event.target.value)} /></label>

@@ -1,5 +1,6 @@
 "use client";
 import { DrawLienChecklist } from "./DrawLienChecklist";
+import { ContractorLinkCard } from "./ContractorLinkPanel";
 import { useEffect, useRef, useState } from "react";
 import { attachmentProblem } from "@/lib/draw-attachments";
 import { Camera, ImageIcon, MapPin, X } from "lucide-react";
@@ -50,7 +51,7 @@ export function DrawPanel({ deal }: { deal: Deal }) {
   const [certified, setCertified] = useState(false);
   const [path, setPath] = useState<DrawPath>("desk");
   // Receipts and short videos sent with the request (lib/draw-attachments.ts).
-  const [extras, setExtras] = useState<{ key: string; kind: DrawAttachment["kind"]; file: File }[]>([]);
+  const [extras, setExtras] = useState<{ key: string; kind: Exclude<DrawAttachment["kind"], "invoice">; file: File }[]>([]);
   const [locating, setLocating] = useState<"off" | "asking" | "on" | "refused" | "none">("off");
   // The clock for "we'll decide by" is the browser's, set after the first render so the server's page matches.
   const [now, setNow] = useState<Date | null>(null);
@@ -96,7 +97,7 @@ export function DrawPanel({ deal }: { deal: Deal }) {
   const drop = (scopeId: string, key: string) => setShots((all) => ({ ...all, [scopeId]: (all[scopeId] ?? []).filter((shot) => shot.key !== key) }));
 
   const reset = () => { setStep("closed"); setChosen([]); setAmounts({}); setClaimed({}); setShots({}); setNote(""); setContact(""); setCertified(false); setPath("desk"); setExtras([]); };
-  const addExtras = (kind: DrawAttachment["kind"], files: FileList | null) => {
+  const addExtras = (kind: Exclude<DrawAttachment["kind"], "invoice">, files: FileList | null) => {
     // Read now: the input is cleared right after, which empties its list.
     const added = Array.from(files ?? []).map((file) => ({ key: `${Date.now()}-${Math.random().toString(36).slice(2)}`, kind, file }));
     if (added.length) setExtras((all) => [...all, ...added]);
@@ -149,6 +150,7 @@ export function DrawPanel({ deal }: { deal: Deal }) {
               <div className="flex flex-wrap items-center justify-between gap-2"><b>{usd(draw.status === "funded" || draw.status === "approved" ? draw.approved ?? 0 : drawTotal(draw))}</b><Badge tone={DRAW_STATUS[draw.status].tone}>{DRAW_STATUS[draw.status].label}</Badge></div>
               <div className="text-xs text-muted-foreground">Requested {usd(drawTotal(draw))} on {shortDate(draw.requestedAt)}{draw.path ? ` · ${PATH_LABEL[draw.path].toLowerCase()}` : ""}{draw.fee ? ` (${usd(draw.fee)} fee, kept from the draw)` : ""}{draw.reason ? ` · ${draw.reason}` : ""}</div>
               {draw.escalated && <div className="text-xs text-warn" data-testid="draw-escalated">Sent on to an inspector: {draw.escalated.reason}</div>}
+              {draw.attachments?.some((item) => item.kind === "invoice") && <div className="text-xs text-muted-foreground" data-testid="draw-invoices">Your contractor sent {draw.attachments.filter((item) => item.kind === "invoice").length === 1 ? "an invoice" : `${draw.attachments.filter((item) => item.kind === "invoice").length} invoices`} for this draw.</div>}
               {awaitingDecision(draw) && now && <div className="mt-1 text-xs text-foreground" data-testid="draw-decide-by">{decideByText(draw, targets.drawDecision, now)}</div>}
               <DrawLienChecklist deal={deal} draw={draw} side="borrower" />
             </li>
@@ -157,6 +159,7 @@ export function DrawPanel({ deal }: { deal: Deal }) {
       )}
       {step === "closed" && left > 0 && lines.length > 0 && <button className="btn-primary mt-3 w-full" data-testid="request-draw" onClick={() => setStep("pick")}>Request a draw</button>}
       {step === "closed" && left <= 0 && <p className="mt-3 text-sm text-muted-foreground">The whole budget has been released.</p>}
+      {step === "closed" && <ContractorLinkCard deal={deal} />}
       {step !== "closed" && (
         <div ref={top} className="mt-4 scroll-mt-20 space-y-3 border-t border-border pt-4" data-testid="draw-form">
           {step === "pick" && (

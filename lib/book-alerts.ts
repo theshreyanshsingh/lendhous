@@ -31,6 +31,7 @@ import { paceWords, projectPace } from "@/lib/project-pace";
 import { LOW_SCORE } from "@/lib/surveys";
 import { answerDueOn, belowPlan, currentValues, loanAt } from "@/lib/appraisals";
 import { failedChecks } from "@/lib/insurance-agent";
+import { payeeChanged, payeeOf } from "@/lib/partner-holding";
 
 const origin = () => (process.env.NEXT_PUBLIC_APP_URL || "").replace(/\/$/, "");
 
@@ -190,11 +191,20 @@ function actionAlerts(before: Book, after: Book, action: BookAction): Alert[] {
       const what = action.t === "affidavitReceived" ? "the contractor's final payment affidavit" : `a ${action.kind} lien waiver from ${draw.waivers?.at(-1)?.party ?? "a lienor"}`;
       return [{ to: "team", subject: `Draw paperwork received: ${deal.loanNumber}`, body: `${action.by} sent ${what}. Check it against the statutory form on the Draws page.`, event: "lien.waiver_received" }];
     }
+    case "contractorInvoice": {
+      const draw = after.draws.find((item) => item.id === action.drawId);
+      const deal = draw && loan(draw.dealId);
+      return deal ? [{ to: "team", subject: `Invoice from the contractor: ${deal.loanNumber}`, body: `${action.by} sent an invoice for the draw asked for on ${longDate(draw.requestedAt.slice(0, 10))}. It's on the draw's card on the Draws page.`, event: "draw.invoice_received" }] : [];
+    }
     case "rejectLienWaiver": {
       const draw = after.draws.find((item) => item.id === action.drawId);
       const waiver = draw?.waivers?.find((item) => item.id === action.waiverId);
       const deal = draw && loan(draw.dealId);
-      return deal && waiver ? [{ to: "borrower", dealId: deal.id, subject: `A lien waiver needs another look: ${deal.loanNumber}`, body: `The ${waiver.kind} lien waiver from ${waiver.party} wasn't accepted: ${action.reason.trim()} It has to be on Florida's statutory form (Fla. Stat. 713.20). Please send a new one.`, event: "lien.waiver_rejected" }] : [];
+      if (!deal || !waiver) return [];
+      // One the contractor sent through its link goes back to the contractor too, at the address the link went to.
+      const link = waiver.via === "contractor" && deal.contractorLink?.status === "open" ? deal.contractorLink : undefined;
+      const contractor: Alert[] = link ? [{ to: "email", email: link.email, subject: `A lien waiver needs another look: ${deal.address}`, body: `Hello ${link.sentTo},\n\nLendHous couldn't accept the ${waiver.kind} lien waiver from ${waiver.party} for the draw at ${deal.address}, ${deal.city}: ${action.reason.trim()}\n\nIt has to be on Florida's statutory form (Fla. Stat. 713.20). The page LendHous sent you has the form filled in for this draw; please send a new one from there.`, event: "lien.waiver_rejected" }] : [];
+      return [{ to: "borrower", dealId: deal.id, subject: `A lien waiver needs another look: ${deal.loanNumber}`, body: `The ${waiver.kind} lien waiver from ${waiver.party} wasn't accepted: ${action.reason.trim()} It has to be on Florida's statutory form (Fla. Stat. 713.20). Please send a new one.`, event: "lien.waiver_rejected" }, ...contractor];
     }
     case "overrideDrawHolds": {
       const draw = after.draws.find((item) => item.id === action.drawId);
@@ -461,7 +471,20 @@ function actionAlerts(before: Book, after: Book, action: BookAction): Alert[] {
     }
     case "sendProceeds": {
       const item = after.partners.find((partner) => partner.id === action.partnerId)?.proceeds?.find((x) => x.id === action.proceedsId);
-      return item?.sent ? [{ to: "partner", firmId: action.partnerId, subject: `Your payoff money is on its way: ${item.loanNumber}`, body: `LendHous sent you ${dollars(item.toSend)} from the payoff of ${item.loanNumber} on ${longDate(item.sent.on)}${item.sent.reference ? ` (reference ${item.sent.reference})` : ""}.`, event: "investor.proceeds_sent" }] : [];
+      const payee = payeeOf(after.partners.find((partner) => partner.id === action.partnerId) ?? {});
+      return item?.sent ? [{ to: "partner", firmId: action.partnerId, subject: `Your payoff money is on its way: ${item.loanNumber}`, body: `LendHous sent ${payee ? `your IRA's custodian, ${payee.custodian},` : "you"} ${dollars(item.toSend)} from the payoff of ${item.loanNumber} on ${longDate(item.sent.on)}${item.sent.reference ? ` (reference ${item.sent.reference})` : ""}.`, event: "investor.proceeds_sent" }] : [];
+    }
+    // Where a partner's money goes is what a thief changes: the team confirms by phone, and the partner hears of it.
+    case "saveHolding": {
+      const was = before.partners.find((partner) => partner.id === action.partnerId);
+      const now = after.partners.find((partner) => partner.id === action.partnerId);
+      if (!was || !now?.holding || !payeeChanged(was.holding, now.holding)) return [];
+      const to = payeeOf(now);
+      const where = to ? `to its IRA's custodian: ${to.title}` : "to the partner itself, not an IRA custodian";
+      return [
+        { to: "team", subject: `Where a partner's money goes changed: ${now.name}`, body: `${action.by} changed where money owed to ${now.name} goes, now ${where}. Before sending it anything, call the partner on a number you already have to confirm, and take the custodian's wire instructions from the custodian.`, event: "investor.payee_changed" },
+        { to: "partner", firmId: now.id, subject: "Where your LendHous money goes was changed", body: `${action.by} changed where LendHous sends money owed to you: ${to ? `to your IRA's custodian, titled ${to.title}` : "to you, not an IRA custodian"}. If you didn't make this change, call LendHous on a number you already have.`, event: "investor.payee_changed" },
+      ];
     }
     case "recordFloodMap": {
       const was = before.deals.find((item) => item.id === action.dealId);
@@ -515,10 +538,13 @@ function actionAlerts(before: Book, after: Book, action: BookAction): Alert[] {
     case "rejectDraw": case "releaseDraw": {
       const draw = after.draws.find((item) => item.id === action.drawId);
       if (!draw) return [];
-      // A contractor paid directly, or jointly with the borrower, hears the money went out: at the address its photo link went to.
-      const paidTo = action.t === "releaseDraw" && draw.payee && draw.payee !== "borrower" ? after.photoRequests.find((request) => request.drawId === draw.id && request.who === "contractor" && request.email) : undefined;
+      // A contractor paid directly, or jointly with the borrower, hears the money went out: at the address its photo link
+      // went to, or else the one its contractor's link went to.
       const property = loan(draw.dealId);
-      const contractorAlert: Alert[] = paidTo?.email && property ? [{ to: "email", email: paidTo.email, subject: `A draw was released: ${property.address}`, body: payeeEmail(draw, property, paidTo.to), event: "draw.released_to_contractor" }] : [];
+      const photoLink = after.photoRequests.find((request) => request.drawId === draw.id && request.who === "contractor" && request.email);
+      const contractorLink = property?.contractorLink?.status === "open" ? property.contractorLink : undefined;
+      const paidTo = action.t === "releaseDraw" && draw.payee && draw.payee !== "borrower" ? (photoLink?.email ? { email: photoLink.email, to: photoLink.to } : contractorLink ? { email: contractorLink.email, to: contractorLink.sentTo } : undefined) : undefined;
+      const contractorAlert: Alert[] = paidTo && property ? [{ to: "email", email: paidTo.email, subject: `A draw was released: ${property.address}`, body: payeeEmail(draw, property, paidTo.to), event: "draw.released_to_contractor" }] : [];
       const calls = (after.deals.find((item) => item.id === draw.dealId)?.drawCalls ?? []).filter((call) => call.drawId === draw.id && !(before.deals.find((item) => item.id === draw.dealId)?.drawCalls ?? []).some((old) => old.id === call.id));
       return [
         ...contractorAlert,

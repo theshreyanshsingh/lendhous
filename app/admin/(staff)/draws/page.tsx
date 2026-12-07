@@ -15,7 +15,7 @@ import { PATH_LABEL, toSend } from "@/lib/draw-review";
 import { clockOf, floridaTime } from "@/lib/sla";
 import type { Deal, DrawPayee, DrawRequest } from "@/lib/mockData";
 import { PAYEES, payeeWords } from "@/lib/draw-payee";
-import { attachmentSummary } from "@/lib/draw-attachments";
+import { ATTACHMENT_WORD, attachmentSummary } from "@/lib/draw-attachments";
 import { releaseHolds } from "@/lib/stop-advance";
 import { ofacBlocker } from "@/lib/ofac";
 import { useStore } from "@/lib/store";
@@ -122,7 +122,7 @@ function DrawCard({ draw, deal }: { draw: DrawRequest; deal: Deal }) {
             {draw.attachments.map((item) => (
               <li key={item.id} className="min-w-0" data-testid={`draw-attachment-${item.kind}`}>
                 {item.documentId && item.kind === "video" && <video className="mb-1 max-h-40 max-w-full rounded-[2px] border border-border" controls preload="metadata" src={`/api/documents/${item.documentId}?view=1`} />}
-                {item.documentId ? <a className="text-link underline underline-offset-2" href={`/api/documents/${item.documentId}`}>{item.kind === "video" ? "Video" : "Receipt"}: {item.name}</a> : <span>{item.kind === "video" ? "Video" : "Receipt"}: {item.name}</span>}
+                {item.documentId ? <a className="text-link underline underline-offset-2" href={`/api/documents/${item.documentId}`}>{ATTACHMENT_WORD[item.kind]}: {item.name}</a> : <span>{ATTACHMENT_WORD[item.kind]}: {item.name}</span>}
               </li>
             ))}
           </ul>

@@ -39,6 +39,7 @@ import { floodDisclosureProblem, mitigationProblem } from "./wind-mitigation";
 import { permitProblem } from "./permits";
 import { lessonProblem } from "./broker-kit";
 import { attachmentProblem } from "./draw-attachments";
+import { contractorUploadProblem } from "./contractor-link";
 import { payeeProblem } from "./draw-payee";
 import { leaseReviewProblem, occupancyProblem } from "./occupancy";
 import { sb264Problem } from "./sb264";
@@ -58,7 +59,8 @@ import { answerProblem as valueAnswerProblem, datesProblem, deliveredProblem, or
 import { replyProblem, viewProblem } from "./staff-tools";
 import { awaitingReply } from "./replies";
 import { updateProblem, workoutProblem } from "./investor-updates";
-import { transferProblem } from "./capital-moves";
+import { holdingKindLock, transferProblem } from "./capital-moves";
+import { holdingProblem } from "./partner-holding";
 import { releaseQuote, scheduleProblem } from "./portfolio";
 import { changeOrderProblem, CONTINGENCY_ID, openChanges, reservePaymentProblem } from "./budget";
 
@@ -116,7 +118,7 @@ const quietPayoff = (payoff: PayoffRequest): PayoffRequest => ({
 /** Removes what identifies the borrower, for a partner or buyer who hasn't closed on the loan. */
 function blind(deal: Deal): Deal {
   // The no-surprises records carry names and reasons (lib/term-changes.ts, lib/late-asks.ts, lib/closing-moves.ts).
-  return { ...deal, termChanges: undefined, settlement: undefined, lateAsks: undefined, closingMoves: undefined, replyHandled: undefined, insurance: undefined, appraisal: undefined, insuranceLink: undefined, friendReferral: undefined, surveys: undefined, investorUpdates: undefined, workout: undefined, lastSale: undefined, records: undefined, seller: undefined, fileChecks: undefined, taxes: undefined, condo: undefined, leaseReview: undefined, sb264: undefined, geo: undefined, stormHold: undefined, transfers: undefined, drawCalls: undefined, releases: undefined, properties: deal.properties?.map(({ id, county, zip, propertyType, value, monthlyRent, taxesAnnual, insuranceAnnual, hoaMonthly, released }) => ({ id, address: "", city: "", zip: `${zip.slice(0, 3)}xx`, county, propertyType, value, monthlyRent, taxesAnnual, insuranceAnnual, hoaMonthly, released })), borrowerId: "", borrowerName: "", entityName: "", address: "", city: "", zip: deal.zip.slice(0, 3), docs: [], scope: [], scopeSummary: "", brokerId: undefined, brokerPoints: undefined, allocations: [], teaserSentTo: [], route: undefined, source: "", termSheetSignedBy: undefined, termSheetSignedAt: undefined, fundingApprovers: undefined, sponsor: undefined, creditReview: undefined, closure: undefined, defaults: undefined, extensions: undefined, modifications: undefined, contacts: undefined, promises: undefined, notices: undefined, bankruptcies: undefined, advances: undefined, advancesRepaid: undefined, foreclosure: undefined, reo: undefined, paidOff: undefined, closing: undefined, wires: undefined, fundingWireId: undefined, screenings: undefined, titleLink: undefined, termSheets: undefined, pricingException: undefined, conditions: undefined, lienFile: undefined, completed: undefined, revenue: undefined, adverseAction: undefined, legalHold: undefined, propertyPhotos: undefined, partnerFunding: undefined, agents: undefined, ...quietPayments(deal, false) };
+  return { ...deal, termChanges: undefined, settlement: undefined, lateAsks: undefined, closingMoves: undefined, replyHandled: undefined, insurance: undefined, appraisal: undefined, insuranceLink: undefined, contractorLink: undefined, friendReferral: undefined, surveys: undefined, investorUpdates: undefined, workout: undefined, lastSale: undefined, records: undefined, seller: undefined, fileChecks: undefined, taxes: undefined, condo: undefined, leaseReview: undefined, sb264: undefined, geo: undefined, stormHold: undefined, transfers: undefined, drawCalls: undefined, releases: undefined, properties: deal.properties?.map(({ id, county, zip, propertyType, value, monthlyRent, taxesAnnual, insuranceAnnual, hoaMonthly, released }) => ({ id, address: "", city: "", zip: `${zip.slice(0, 3)}xx`, county, propertyType, value, monthlyRent, taxesAnnual, insuranceAnnual, hoaMonthly, released })), borrowerId: "", borrowerName: "", entityName: "", address: "", city: "", zip: deal.zip.slice(0, 3), docs: [], scope: [], scopeSummary: "", brokerId: undefined, brokerPoints: undefined, allocations: [], teaserSentTo: [], route: undefined, source: "", termSheetSignedBy: undefined, termSheetSignedAt: undefined, fundingApprovers: undefined, sponsor: undefined, creditReview: undefined, closure: undefined, defaults: undefined, extensions: undefined, modifications: undefined, contacts: undefined, promises: undefined, notices: undefined, bankruptcies: undefined, advances: undefined, advancesRepaid: undefined, foreclosure: undefined, reo: undefined, paidOff: undefined, closing: undefined, wires: undefined, fundingWireId: undefined, screenings: undefined, titleLink: undefined, termSheets: undefined, pricingException: undefined, conditions: undefined, lienFile: undefined, completed: undefined, revenue: undefined, adverseAction: undefined, legalHold: undefined, propertyPhotos: undefined, partnerFunding: undefined, agents: undefined, ...quietPayments(deal, false) };
 }
 
 /** The conditions that are the borrower's to meet (Spec B17), without who on the team handled them or why one was waived. */
@@ -177,7 +179,7 @@ function forClient(deal: Deal): Deal {
  * What a partner or buyer that holds a loan also sees: the team's updates for its investors, any workout, the foreclosure's
  * steps and the bank-owned property's sale, which its statements follow. Not the team's calls, notices or notes.
  */
-const forHolder = (deal: Deal): Deal => ({ ...forClient(deal), insuranceLink: undefined, investorUpdates: deal.investorUpdates, workout: deal.workout, bankruptcies: deal.bankruptcies?.map((item) => ({ ...item, debtor: "", caseNumber: "", court: "", by: "", ended: item.ended && { ...item.ended, by: "" } })), advances: deal.advances?.map((item) => ({ ...item, note: "", by: "" })), foreclosure: deal.foreclosure && { ...deal.foreclosure, by: "", steps: deal.foreclosure.steps.map((step) => ({ ...step, note: "", by: "" })), stopped: deal.foreclosure.stopped && { ...deal.foreclosure.stopped, note: "", by: "" } }, reo: deal.reo && { ...deal.reo, by: "", listed: deal.reo.listed && { ...deal.reo.listed, by: "" }, sold: deal.reo.sold && { ...deal.reo.sold, by: "" }, occupancy: deal.reo.occupancy && { ...deal.reo.occupancy, note: "", by: "" } } });
+const forHolder = (deal: Deal): Deal => ({ ...forClient(deal), insuranceLink: undefined, contractorLink: undefined, investorUpdates: deal.investorUpdates, workout: deal.workout, bankruptcies: deal.bankruptcies?.map((item) => ({ ...item, debtor: "", caseNumber: "", court: "", by: "", ended: item.ended && { ...item.ended, by: "" } })), advances: deal.advances?.map((item) => ({ ...item, note: "", by: "" })), foreclosure: deal.foreclosure && { ...deal.foreclosure, by: "", steps: deal.foreclosure.steps.map((step) => ({ ...step, note: "", by: "" })), stopped: deal.foreclosure.stopped && { ...deal.foreclosure.stopped, note: "", by: "" } }, reo: deal.reo && { ...deal.reo, by: "", listed: deal.reo.listed && { ...deal.reo.listed, by: "" }, sold: deal.reo.sold && { ...deal.reo.sold, by: "" }, occupancy: deal.reo.occupancy && { ...deal.reo.occupancy, note: "", by: "" } } });
 
 /** A partner's own draw shares, and the share transfers it was part of, on a loan it holds or held. */
 const ownMoves = (deal: Deal, partnerId: string) => {
@@ -745,10 +747,21 @@ export function authorize(book: Book, viewer: Viewer, action: BookAction, allowe
 
     // A partner says what happens to its money when a loan pays off; the team can record it on the partner's word.
     case "setRollover": {
-      if (!book.partners.some((partner) => partner.id === action.partnerId)) return no(GONE);
+      const partner = book.partners.find((item) => item.id === action.partnerId);
+      if (!partner) return no(GONE);
       const own = view === "partner" && firm === action.partnerId;
       if (!own && !staffOnlyAllowed("route_capital", "manage_capital")) return no(NOT_ALLOWED);
+      if (partner.holding?.kind === "ira" && action.choice !== "send") return no("An IRA's payoff money goes back to its custodian: it can't wait with LendHous for the next loan.");
       return ok({ ...action, by: viewer.name });
+    }
+    // A partner says how it holds its shares; the team can record it on the partner's word.
+    case "saveHolding": {
+      const partner = book.partners.find((item) => item.id === action.partnerId);
+      if (!partner) return no(GONE);
+      const own = view === "partner" && firm === action.partnerId;
+      if (!own && !staffOnlyAllowed("route_capital", "manage_capital")) return no(NOT_ALLOWED);
+      const problem = holdingProblem(partner, action.holding, serviceDay(book)) ?? ((partner.holding?.kind ?? "own") !== action.holding.kind ? holdingKindLock(book, partner.id) : null);
+      return problem ? no(problem) : ok({ ...action, by: viewer.name });
     }
     case "sendProceeds": {
       const item = book.partners.find((partner) => partner.id === action.partnerId)?.proceeds?.find((x) => x.id === action.proceedsId);
@@ -1370,6 +1383,18 @@ export function authorize(book: Book, viewer: Viewer, action: BookAction, allowe
     case "openInsuranceLink": case "turnOffInsuranceLink": case "agentPolicy":
       if (!trusted) return no(NOT_ALLOWED);
       return dealOf(action.dealId) ? ok() : no(GONE);
+    // The contractor's link (lib/contractor-link.ts) the same way: only the server makes or stops one, and files an invoice from it.
+    case "openContractorLink": case "turnOffContractorLink":
+      if (!trusted) return no(NOT_ALLOWED);
+      return dealOf(action.dealId) ? ok() : no(GONE);
+    case "contractorInvoice": {
+      if (!trusted) return no(NOT_ALLOWED);
+      const draw = book.draws.find((item) => item.id === action.drawId);
+      const deal = draw && dealOf(draw.dealId);
+      if (!draw || !deal) return no(GONE);
+      const refused = contractorUploadProblem(deal, draw, { what: "invoice", drawId: draw.id }, serviceDay(book));
+      return refused ? no(refused) : ok();
+    }
     // The team's saved replies, and each person's own pipeline views.
     case "saveReply": case "deleteReply": {
       if (!staffOnlyAllowed("view_pipeline")) return no(NOT_ALLOWED);
